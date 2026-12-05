@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Red Fox · Pannello</title>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=41">
+<style>
+ .adm{max-width:1000px;margin:auto;padding:18px 14px 60px}
+ .adm h1{font-size:26px}
+ .adm>p{color:var(--tenue);font-size:13.5px}
+ .barra-adm{position:sticky;top:0;z-index:5;background:var(--fondo);display:flex;gap:8px;flex-wrap:wrap;padding:10px 0}
+ .barra-adm input{flex:2 1 220px}.barra-adm select{flex:1 1 180px;width:auto}
+ .voce{display:grid;grid-template-columns:72px minmax(0,1fr) 110px 96px;gap:12px;align-items:center;background:var(--carta);border:1px solid var(--linea);border-radius:12px;padding:8px 12px;margin-bottom:6px}
+ .voce.mod{border-color:var(--arancio)}
+ .voce label.f{cursor:pointer;text-align:center;font-size:11px;font-weight:600;color:var(--foglia)}
+ .voce img,.voce .mini{display:block;width:72px;height:54px;object-fit:cover;border-radius:8px;background:var(--foglia-t)}
+ .voce input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+ .voce .campo{text-align:right}
+ @media(max-width:560px){.voce{grid-template-columns:72px 1fr 1fr}.voce>div{grid-column:2/-1}}
+</style>
+</head>
+<body>
+<div class="adm">
+  <p><a class="link" href="index.html">‹ Portale Agenti</a></p>
+  <h1>Pannello Primavera</h1>
+  <p>Cambia prezzo di listino, disponibilità e foto. Le modifiche restano in questo browser finché non premi <b>Esporta</b>: lo zip va poi pubblicato sul sito. I prezzi dei singoli clienti (2025-26 +4%) hanno la precedenza sul listino.</p>
+  <div class="barra-adm">
+    <input id="q" class="campo" type="search" placeholder="Cerca varietà o codice">
+    <select id="cat" class="campo" aria-label="Categoria"></select>
+    <button class="btn primario" id="esporta">Esporta (.zip)</button>
+    <button class="btn rosso" id="azzera">Annulla modifiche</button>
+  </div>
+  <div id="lista"></div>
+  <p><button class="btn chiaro" id="altri">Mostra altri</button></p>
+</div>
+<div id="toast" role="status"></div>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<script src="data.js?v=41"></script>
+<script src="formati.js?v=41"></script>
+<script src="modifiche.js?v=41"></script>
+<script src="listino.js?v=41"></script>
+<script src="catalogo.js?v=41"></script>
+<script>
+(function(){
+  var LS='redfox_admin_v2', CAT=window.preparaCatalogo(), BASE=window.MODIFICHE||{};
+  var mod={prezzi:{},dispo:{}}; try{ Object.assign(mod,JSON.parse(localStorage.getItem(LS)||'{}')); }catch(e){}
+  var foto={}, db=null, limite=60;
+  function $(i){ return document.getElementById(i); }
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function toast(t){ var e=$('toast'); e.textContent=t; e.classList.add('on'); clearTimeout(toast.t); toast.t=setTimeout(function(){ e.classList.remove('on'); },3500); }
+  function salva(){ localStorage.setItem(LS,JSON.stringify(mod)); }
+  function negozio(m){ return db.transaction('foto',m).objectStore('foto'); }
+  function caricaFoto(){ return new Promise(function(ok){
+    var r=indexedDB.open('redfox_admin',1);
+    r.onupgradeneeded=function(){ r.result.createObjectStore('foto'); };
+    r.onerror=ok;
+    r.onsuccess=function(){ db=r.result; var c=negozio('readonly').openCursor(); c.onsuccess=function(){ var x=c.result; if(x){ foto[x.key]=x.value; x.continue(); } else ok(); }; c.onerror=ok; };
+  }); }
+  function prezzoAttuale(a){ if(a.codice in mod.prezzi) return mod.prezzi[a.codice]; if(a.prezzoListino!=null) return a.prezzoListino; return a.costo; }
+  function segnaposto(a){ var l=(window.LISTINO||{})[a.codice]; return l?'listino '+String(l[a.formati[0]]).replace('.',','):'listino'; }
+  function esaurito(a){ return a.codice in mod.dispo?!mod.dispo[a.codice]:a.esaurito; }
+  function modificato(c){ return c in mod.prezzi||c in mod.dispo||c in foto; }
+  function voce(a){
+    var p=prezzoAttuale(a), no=esaurito(a), src=foto[a.codice]||a.foto;
+    return '<div class="voce'+(modificato(a.codice)?' mod':'')+'" data-code="'+a.codice+'">'+
+      '<label class="f">'+(src?'<img loading="lazy" src="'+esc(src)+'" alt="">':'<span class="mini"></span>')+'Cambia<input type="file" accept="image/*"></label>'+
+      '<div><div class="nome">'+esc(a.nome)+'</div><div class="meta">'+a.codice+' · '+esc(a.categoria)+(a.serie?' · '+esc(a.serie):'')+'</div></div>'+
+      '<input class="campo" inputmode="decimal" placeholder="'+segnaposto(a)+'" aria-label="Prezzo unitario" value="'+(p==null?'':String(p).replace('.',','))+'">'+
+      '<button class="filtro" data-dispo aria-pressed="'+!no+'">'+(no?'Esaurito':'Disponibile')+'</button></div>';
+  }
+  function disegna(){
+    var c=$('cat').value, k=$('q').value.trim().toLowerCase();
+    var l=CAT.articoli.filter(function(a){ return (!c||(c==='*'?modificato(a.codice):a.categoria===c)) && (!k||(a.codice+' '+a.nome+' '+a.serie).toLowerCase().indexOf(k)>=0); });
+    $('lista').innerHTML=l.slice(0,limite).map(voce).join('')||'<div class="vuoto">Nessun articolo.</div>';
+    $('altri').hidden=l.length<=limite;
+  }
+  $('cat').innerHTML='<option value="">Tutte le categorie</option><option value="*">Solo modificati</option>'+CAT.categorie.map(function(c){ return '<option>'+esc(c.nome)+'</option>'; }).join('');
+  $('q').oninput=$('cat').onchange=function(){ limite=60; disegna(); };
+  $('altri').onclick=function(){ limite+=120; disegna(); };
+  $('lista').addEventListener('input',function(e){
+    if(!e.target.classList.contains('campo')) return;
+    var v=e.target.closest('.voce'), c=v.dataset.code, n=parseFloat(e.target.value.replace(',','.'));
+    if(isFinite(n)&&n>=0) mod.prezzi[c]=n; else delete mod.prezzi[c];
+    salva(); v.classList.toggle('mod',modificato(c));
+  });
+  $('lista').addEventListener('click',function(e){
+    var b=e.target.closest('[data-dispo]'); if(!b) return;
+    var c=b.closest('.voce').dataset.code, a=CAT.articoli.find(function(x){ return x.codice===c; });
+    mod.dispo[c]=esaurito(a); salva(); disegna();
+  });
+  $('lista').addEventListener('change',function(e){
+    if(e.target.type!=='file'||!e.target.files[0]) return;
+    var c=e.target.closest('.voce').dataset.code, img=new Image(), url=URL.createObjectURL(e.target.files[0]);
+    img.onload=function(){
+      var s=Math.min(1,800/img.width), cv=document.createElement('canvas'); cv.width=Math.round(img.width*s); cv.height=Math.round(img.height*s);
+      cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height); URL.revokeObjectURL(url);
+      foto[c]=cv.toDataURL('image/jpeg',.84); if(db) negozio('readwrite').put(foto[c],c); disegna(); toast('Foto aggiornata per '+c);
+    };
+    img.onerror=function(){ toast('Immagine non leggibile'); };
+    img.src=url;
+  });
+  $('azzera').onclick=function(){
+    if(!confirm('Annullare le modifiche non ancora pubblicate?')) return;
+    mod={prezzi:{},dispo:{}}; foto={}; localStorage.removeItem(LS); if(db) negozio('readwrite').clear(); disegna();
+  };
+  $('esporta').onclick=async function(){
+    if(!window.JSZip){ toast('Libreria zip non caricata: controlla la connessione'); return; }
+    var zip=new JSZip(), tutto={prezzi:Object.assign({},BASE.prezzi,mod.prezzi), dispo:Object.assign({},BASE.dispo,mod.dispo), foto:Object.assign({},BASE.foto)};
+    var v=Date.now();
+    Object.keys(foto).forEach(function(c){ zip.file('img/p/'+c+'.jpg',foto[c].split(',')[1],{base64:true}); tutto.foto[c]='img/p/'+c+'.jpg?v='+v; });
+    zip.file('modifiche.js','window.MODIFICHE='+JSON.stringify(tutto)+';\n');
+    var a=document.createElement('a'); a.href=URL.createObjectURL(await zip.generateAsync({type:'blob'})); a.download='redfox-modifiche.zip'; a.click();
+    toast('Zip esportato: mandalo per la pubblicazione');
+  };
+  caricaFoto().then(disegna);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,566 @@
+/* Red Fox — Portale ordini (statico) */
+(function(){
+'use strict';
+var EMAIL_ORDINI='robertomallamaci@gmail.com';
+var AG=window.AGENTE; /* impostato da accesso.js */
+var LS=window.LS_ORDINE, LS_VECCHIO=AG.id==='mallamaci'?'redfox_ordine_v1':'';
+var CAT=window.preparaCatalogo(); CAT.agente=AG.nome.toUpperCase();
+var PER_CODICE={}; CAT.articoli.forEach(function(a){ PER_CODICE[a.codice]=a; });
+var riservato=window.CLIENTI_DATI||{clienti:[],prezzi:{}};   /* clienti e prezzi concordati */
+
+/* ---------- utilità ---------- */
+function $(s,r){ return (r||document).querySelector(s); }
+function $$(s,r){ return Array.prototype.slice.call((r||document).querySelectorAll(s)); }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function num(v){ var n=parseFloat(String(v).replace(',','.')); return isFinite(n)?n:0; }
+function intero(n){ return n.toLocaleString('it-IT'); }
+function euro(n){ return n.toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:2})+' €'; }
+function unit(n){ return n.toLocaleString('it-IT',{minimumFractionDigits:3,maximumFractionDigits:4})+' €'; }
+function piano(s){ return String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,''); }
+function toast(t){ var e=$('#toast'); e.textContent=t; e.classList.add('on'); clearTimeout(toast.t); toast.t=setTimeout(function(){ e.classList.remove('on'); },2600); }
+
+/* ---------- settimane (ISO): definite in catalogo.js, condivise con la home ---------- */
+var S=window.SETTIMANE_RF, lunedi=S.lunedi, futura=S.futura, ordSett=S.ordine, SETTIMANE=S.elenco();
+
+/* ---------- stato ---------- */
+var state={settimana:null, cat:'tutte', serie:'', q:'', fNovita:false, fOrdine:false, vista:'griglia',
+  cliente:{codice:'',nome:'',destinatario:'',referente:'',telefono:''}, note:'', righe:{}, storico:[]};
+(function carica(){
+  try{
+    var s=JSON.parse(localStorage.getItem(LS)||'null');
+    if(s){ Object.assign(state,s); return; }
+    var v=JSON.parse(localStorage.getItem(LS_VECCHIO)||'null');      /* recupera un ordine iniziato col vecchio portale */
+    if(!v) return;
+    if(v.cliente){ Object.assign(state.cliente,v.cliente); state.note=v.cliente.note||''; delete state.cliente.note; }
+    Object.keys(v.cart||{}).forEach(function(k){
+      var r=v.cart[k], a=PER_CODICE[r.codice]; if(!a) return;
+      var f=r.cont==='A84'?84:104; if(a.formati.indexOf(f)<0) f=a.formati[0];
+      state.righe[r.codice+'|'+r.sett]={codice:r.codice, sett:r.sett, qta:r.qta, formato:f};
+    });
+  }catch(e){ console.warn(e); }
+})();
+if(!SETTIMANE.some(function(s){ return s.key===state.settimana; })) state.settimana=SETTIMANE.length?SETTIMANE[0].key:'';
+state.q='';
+function salva(){ try{ localStorage.setItem(LS,JSON.stringify(state)); }catch(e){ toast('Memoria del browser piena: ordine non salvato'); } }
+
+/* ---------- prezzi e totali ---------- */
+/* Chi ha già ordinato la pianta mantiene il suo prezzo; altrimenti vale il listino 2026-27 (dipende dal formato). */
+/* I prezzi cliente vengono dalla stagione 2025-26: il listino 2026-27 richiede almeno il 4% in più. */
+var AUMENTO_PCT=4;
+function aumentato(p){ return Math.ceil(p*(100+AUMENTO_PCT)*100-1e-6)/10000; }
+var NOMI_FONTE={cliente:'prezzo cliente +'+AUMENTO_PCT+'%', manuale:'modificato', listino:'listino', nd:'da definire'};
+function prezzoBase(a,formato){
+  var c=state.cliente.codice;
+  if(riservato && c && riservato.prezzi[c] && riservato.prezzi[c][a.codice]!=null) return {v:aumentato(riservato.prezzi[c][a.codice]), da:'cliente'};
+  if(a.prezzoListino!=null) return {v:a.prezzoListino, da:'listino'};
+  if(a.accessorio) return a.costo!=null?{v:a.costo, da:'listino'}:{v:null, da:'nd'};
+  var l=(window.LISTINO||{})[a.codice];
+  var v=l?(l[formato||a.formati[0]]):null;
+  return v!=null?{v:v, da:'listino'}:{v:null, da:'nd'};
+}
+/* r.qta = contenitori a pagamento, r.omaggio = contenitori gratuiti dello stesso formato */
+function calcola(r){
+  var a=PER_CODICE[r.codice], b=prezzoBase(a,r.formato);
+  var p=r.prezzoManuale!=null?r.prezzoManuale:b.v;
+  var om=r.omaggio||0, unita=a.accessorio?1:r.formato, tot=(r.qta+om)*unita, gratis=om*unita;
+  return {a:a, prezzo:p, da:r.prezzoManuale!=null?'manuale':b.da, om:om, cont:r.qta+om,
+    piante:a.accessorio?0:tot, pezzi:a.accessorio?tot:0, pianteOm:a.accessorio?0:gratis, pezziOm:a.accessorio?gratis:0,
+    valore:r.qta*unita*(p||0), valoreOm:gratis*(p||0)};
+}
+function righe(){
+  return Object.keys(state.righe).map(function(k){ return state.righe[k]; })
+    .filter(function(r){ return PER_CODICE[r.codice]; })
+    .sort(function(x,y){ return ordSett(x.sett)-ordSett(y.sett) || PER_CODICE[x.codice].categoria.localeCompare(PER_CODICE[y.codice].categoria) || x.codice.localeCompare(y.codice); });
+}
+function totali(lista){
+  return (lista||righe()).reduce(function(t,r){ var c=calcola(r); t.n++; if(!c.a.accessorio){ t.cont+=c.cont; t.contOm+=c.om; } t.piante+=c.piante; t.pezzi+=c.pezzi; t.pianteOm+=c.pianteOm; t.pezziOm+=c.pezziOm; t.valore+=c.valore; t.valoreOm+=c.valoreOm; if(c.prezzo==null && r.qta) t.nd++; return t; },
+    {n:0,cont:0,contOm:0,piante:0,pezzi:0,pianteOm:0,pezziOm:0,valore:0,valoreOm:0,nd:0});
+}
+function riassuntoOmaggi(t){
+  var p=[];
+  if(t.contOm) p.push(conta(t.contOm,'contenitore','contenitori')+' ('+intero(t.pianteOm)+' piante)');
+  if(t.pezziOm) p.push(conta(t.pezziOm,'vasetto','vasetti'));
+  return p.length?p.join(' + ')+(t.valoreOm?' · valore '+euro(t.valoreOm):''):'';
+}
+function conta(n,uno,tanti){ return intero(n)+' '+(n===1?uno:tanti); }
+function etichettaFormato(a,f){ return a.accessorio?'pz':f+' fori'; }
+
+function togli(k){ delete state.righe[k]; salva(); barra(); settimane(); }
+/* sposta contenitori tra pagamento e omaggio; la riga sparisce solo se restano entrambi a zero */
+function omaggio(k, azione){
+  var r=state.righe[k]; if(!r) return;
+  var om=r.omaggio||0;
+  if(azione==='aggiungi') om=Math.min(9999,om+1);
+  else if(azione==='converti' && r.qta>0){ r.qta--; om++; }
+  else if(azione==='paga' && om>0){ om--; r.qta++; }
+  else if(azione==='togli' && om>0) om--;
+  r.omaggio=om;
+  if(!r.qta && !om) delete state.righe[k];
+  salva(); barra(); settimane();
+}
+function imposta(codice, sett, qta, formato){
+  var a=PER_CODICE[codice], k=codice+'|'+sett, r=state.righe[k];
+  qta=Math.min(9999,Math.max(0,Math.floor(num(qta))));
+  if(!qta && !(r&&r.omaggio)) delete state.righe[k];
+  else if(r){ r.qta=qta; if(formato) r.formato=formato; }
+  else state.righe[k]={codice:codice, sett:sett, qta:qta, formato:formato||a.formati[0]};
+  salva(); barra(); settimane();
+}
+
+/* ---------- testata, categorie, settimane ---------- */
+function barra(){
+  var t=totali();
+  $('#bCont').textContent=intero(t.cont); $('#bPiante').textContent=intero(t.piante);
+  $('#bVal').textContent=euro(t.valore); $('#bRighe').textContent=t.n;
+}
+function settimane(){
+  var el=$('#settimane'), sx=el.scrollLeft, conta={};
+  righe().forEach(function(r){ conta[r.sett]=(conta[r.sett]||0)+1; });
+  el.innerHTML=SETTIMANE.map(function(s){
+    return '<button class="sett'+(s.consigliata?' consigliata':'')+'" role="option" aria-selected="'+(s.key===state.settimana)+'" data-sett="'+s.key+'" title="Settimana '+s.key+(s.consigliata?' (consigliata)':'')+'"><b>'+s.key+'</b><small>'+esc(s.mese)+'</small>'+(conta[s.key]?'<i>'+conta[s.key]+'</i>':'')+'</button>';
+  }).join('');
+  el.scrollLeft=sx;
+}
+function categorie(){
+  var voci=[{nome:'tutte',label:'Tutto il catalogo',n:CAT.articoli.length}].concat(CAT.categorie.map(function(c){ return {nome:c.nome,label:c.nome,n:c.n}; }));
+  $('#categorie').innerHTML=voci.map(function(v){ return '<button data-cat="'+esc(v.nome)+'" aria-current="'+(state.cat===v.nome)+'"><span>'+esc(v.label)+'</span><small>'+v.n+'</small></button>'; }).join('');
+}
+function testataCliente(){
+  var c=state.cliente;
+  $('#nomeCliente').textContent=c.nome||'Scegli…';
+  $('#btnCliente').classList.toggle('scelto',!!c.nome);
+}
+function altezzaTestata(){ document.documentElement.style.setProperty('--testata',$('.testata').offsetHeight+'px'); }
+
+/* ---------- prodotti ---------- */
+var ICONA_VASO='<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M8 12h32v7H8zM11 19h26l-4 21H15z"/></svg>';
+var ICONA_FIORE='<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="18" r="4"/><path d="M24 14c-3-9 8-9 4 0 8-5 11 5 2 5 8 4 0 12-5 3-1 10-12 6-4-2-10 1-8-10 1-6-6-8 5-11 2 0zM24 28v14M24 38c-8 0-10-6-10-6s9-2 10 6z"/></svg>';
+var coda=[], ultimoGruppo=null;
+function disegnaAltri(n){
+  var el=$('#prodotti'), parte=coda.splice(0,n), i=0;
+  while(i<parte.length){
+    var k=parte[i].g, blocco=[];
+    while(i<parte.length && parte[i].g===k) blocco.push(scheda(parte[i++].a));
+    if(k!==ultimoGruppo){ el.insertAdjacentHTML('beforeend','<section class="serie"><h2>'+esc(k)+' <small>'+parte[i-1].tot+'</small></h2><div class="griglia"></div></section>'); ultimoGruppo=k; }
+    el.lastElementChild.querySelector('.griglia').insertAdjacentHTML('beforeend',blocco.join(''));
+  }
+}
+function riempi(){ var s=$('#fondo'); while(coda.length && s.getBoundingClientRect().top<window.innerHeight+1200) disegnaAltri(24); }
+function filtrati(){
+  var parole=piano(state.q).split(/\s+/).filter(Boolean);
+  return CAT.articoli.filter(function(a){
+    if(parole.length){ var t=piano(a.codice+' '+a.nome+' '+a.serieList.join(' ')+' '+a.categoria); if(!parole.every(function(p){ return t.indexOf(p)>=0; })) return false; }
+    else { if(state.cat!=='tutte' && a.categoria!==state.cat) return false; if(state.serie && a.serie!==state.serie) return false; }
+    if(state.fNovita && !a.novita) return false;
+    if(state.fOrdine && !state.righe[a.codice+'|'+state.settimana]) return false;
+    return true;
+  });
+}
+function parziale(a){
+  var r=state.righe[a.codice+'|'+state.settimana]; if(!r) return '';
+  var c=calcola(r);
+  return intero(c.piante||c.pezzi)+(a.accessorio?' pz':' piante')+(c.prezzo!=null?' · '+euro(c.valore):'')+(c.om?' · '+c.om+' in omaggio':'');
+}
+function prezzoHtml(a,formato){
+  var r=state.righe[a.codice+'|'+state.settimana], c=r?calcola(r):null, b=prezzoBase(a,formato);
+  var v=c?c.prezzo:b.v, da=c?c.da:b.da;
+  if(v==null) return 'Prezzo da definire';
+  return '<b>'+unit(v)+'</b> / '+(a.accessorio?'pezzo':'pianta')+(da==='cliente'||da==='manuale'?'<span class="riservato">'+NOMI_FONTE[da]+'</span>':'<span class="fonte">listino</span>');
+}
+function scheda(a){
+  var r=state.righe[a.codice+'|'+state.settimana], f=r?r.formato:a.formati[0], no=a.esaurito;
+  var formati=a.formati.length>1
+    ? '<div class="formati" role="group" aria-label="Formato">'+a.formati.map(function(x){ return '<button data-formato="'+x+'" aria-pressed="'+(x===f)+'">'+etichettaFormato(a,x)+'</button>'; }).join('')+'</div>'
+    : '<div class="formati"><span class="formato-solo">'+(a.accessorio?'a pezzo':etichettaFormato(a,f))+'</span></div>';
+  return '<article class="prod'+(r?' dentro':'')+(no?' esaurito':'')+'" data-code="'+a.codice+'">'+
+    '<button class="foto" data-zoom aria-label="Ingrandisci foto '+esc(a.nome)+'">'+
+      (a.foto?'<img loading="lazy" decoding="async" width="480" height="360" src="'+esc(a.foto)+'" alt="">':'<span class="vuota">'+(a.accessorio?ICONA_VASO:ICONA_FIORE)+'<em>'+(a.accessorio?'Vaso':'Foto in arrivo')+'</em></span>')+
+      (a.foto&&a.fotoInd?'<span class="ind">'+(a.accessorio?'Vaso di serie':'Foto indicativa')+'</span>':'')+
+      (no?'<span class="tag no">Esaurito</span>':a.novita?'<span class="tag">Novità</span>':a.importato?'<span class="tag imp">Import</span>':'')+
+      '<span class="cod">'+a.codice+'</span></button>'+
+    '<div class="info"><div><div class="nome">'+esc(a.nome)+'</div><div class="meta"><span class="solo-elenco">'+a.codice+' · </span>'+esc(a.accessorio?a.serieList.join(', '):(a.serie||a.categoria))+(a.novita?'<span class="solo-elenco"> · Novità</span>':'')+'</div><div class="prezzo">'+prezzoHtml(a,f)+'</div></div>'+
+    '<div class="comandi">'+formati+
+      '<div class="passo"><button data-passo="-1" aria-label="Togli uno"'+(no?' disabled':'')+'>−</button><input type="number" min="0" inputmode="numeric" placeholder="0" value="'+(r?r.qta:'')+'" aria-label="Contenitori di '+esc(a.nome)+'"'+(no?' disabled':'')+'><button data-passo="1" aria-label="Aggiungi uno"'+(no?' disabled':'')+'>+</button></div>'+
+      '<div class="parziale">'+parziale(a)+'</div></div></div></article>';
+}
+function aggiornaScheda(card){
+  var a=PER_CODICE[card.dataset.code], r=state.righe[a.codice+'|'+state.settimana];
+  card.classList.toggle('dentro',!!r);
+  var q=$('.passo input',card); if(document.activeElement!==q) q.value=r?r.qta:'';
+  $$('[data-formato]',card).forEach(function(b){ b.setAttribute('aria-pressed', String(+b.dataset.formato===(r?r.formato:+(card.dataset.formato||a.formati[0])))); });
+  $('.parziale',card).textContent=parziale(a);
+  $('.prezzo',card).innerHTML=prezzoHtml(a, r?r.formato:+(card.dataset.formato||a.formati[0]));
+}
+function prodotti(){
+  var lista=filtrati(), el=$('#prodotti');
+  $('#titolo').textContent=state.q.trim()?'Risultati per “'+state.q.trim()+'”':state.cat==='tutte'?'Tutto il catalogo':state.cat;
+  $('#sottoconto').textContent=conta(lista.length,'articolo','articoli')+' · consegna settimana '+(state.settimana||'—')+(state.q.trim()?' · ricerca in tutto il catalogo':'');
+  var serie=[];
+  if(state.cat!=='tutte' && !state.q.trim()) CAT.articoli.forEach(function(a){ if(a.categoria===state.cat && a.serie && serie.indexOf(a.serie)<0) serie.push(a.serie); });
+  $('#serieChips').innerHTML=serie.length>1?['']. concat(serie).map(function(s){ return '<button class="chip" data-serie="'+esc(s)+'" aria-pressed="'+(state.serie===s)+'">'+esc(s||'Tutte le serie')+'</button>'; }).join(''):'';
+  el.className=state.vista==='elenco'?'elenco':'';
+  coda=[];
+  if(!lista.length){ el.innerHTML='<div class="vuoto">'+(state.fOrdine?'Nessun articolo ordinato per la settimana '+esc(state.settimana)+'.':'Nessun articolo trovato.')+'</div>'; return; }
+  var gruppi=new Map();
+  lista.forEach(function(a){ var k=state.cat==='tutte'||state.q.trim()?a.categoria+(a.serie?' · '+a.serie:''):(a.serie||(a.accessorio?'Vasetti identificativi':'Altre varietà')); if(!gruppi.has(k)) gruppi.set(k,[]); gruppi.get(k).push(a); });
+  el.innerHTML=''; ultimoGruppo=null; coda=[];
+  gruppi.forEach(function(arr,k){ arr.forEach(function(a){ coda.push({g:k,a:a,tot:arr.length}); }); });
+  disegnaAltri(24); riempi();
+}
+function vista(){
+  $('#vGriglia').setAttribute('aria-pressed',String(state.vista!=='elenco'));
+  $('#vElenco').setAttribute('aria-pressed',String(state.vista==='elenco'));
+  $('#fNovita').setAttribute('aria-pressed',String(state.fNovita));
+  $('#fOrdine').setAttribute('aria-pressed',String(state.fOrdine));
+}
+
+/* ---------- clienti e dati riservati ---------- */
+function listaClienti(){
+  var q=$('#cercaCliente').value.trim(), k=piano(q);
+  var l=riservato.clienti.filter(function(c){ return !k || piano(c.nome+' '+c.codice).indexOf(k)>=0; })
+    .sort(function(a,b){ return a.nome.localeCompare(b.nome,'it'); });
+  var h=l.map(function(c){ return '<button data-codice="'+esc(c.codice)+'" data-nome="'+esc(c.nome)+'"><span class="c">'+esc(c.codice)+'</span><span class="n">'+esc(c.nome)+'</span></button>'; }).join('');
+  if(q) h+='<button data-codice="" data-nome="'+esc(q)+'"><span class="c">nuovo</span><span class="n">Usa “'+esc(q)+'”</span></button>';
+  if(state.cliente.nome) h+='<button data-codice="" data-nome=""><span class="c">✕</span><span>Nessun cliente</span></button>';
+  $('#listaClienti').innerHTML=h||'<div class="vuoto">Nessun cliente trovato: scrivi il nome qui sopra per usarlo comunque.</div>';
+}
+function scegliCliente(codice,nome){
+  if(nome!==state.cliente.nome || codice!==state.cliente.codice){
+    var n=0; righe().forEach(function(r){ if(r.prezzoManuale!=null){ delete r.prezzoManuale; n++; } });
+    var prima=state.cliente.nome, om=righe().some(function(r){ return r.omaggio; });
+    state.cliente={codice:codice,nome:nome,destinatario:'',referente:'',telefono:''};
+    var avvisi=[]; if(n) avvisi.push('i prezzi modificati a mano sono stati azzerati'); if(prima&&om) avvisi.push('controlla gli omaggi');
+    if(avvisi.length) toast('Cliente cambiato: '+avvisi.join(', '));
+  }
+  salva(); testataCliente(); barra(); prodotti();
+}
+
+/* ---------- ordine ---------- */
+var tab='ordine', ripetiAperto=null;
+function apriOrdine(t){ preparaDocumenti().catch(function(){}); ripetiAperto=null; tab=t||'ordine'; ordine(); var d=$('#dlgOrdine'); if(!d.open) d.showModal(); }
+function ordine(){
+  $('#tabOrdine').setAttribute('aria-pressed',String(tab==='ordine'));
+  $('#tabStorico').setAttribute('aria-pressed',String(tab==='storico'));
+  var corpo=$('#ordineCorpo'), piede=$('#ordinePiede'), sx=corpo.scrollTop;
+  if(tab==='storico'){
+    piede.innerHTML='';
+    corpo.innerHTML=state.storico.length?state.storico.map(function(o,i){ return '<div class="storico"><div><b>'+esc(o.cliente.nome)+'</b><small>'+new Date(o.data).toLocaleString('it-IT',{dateStyle:'medium',timeStyle:'short'})+' · '+conta(o.tot.n,'riga','righe')+' · '+euro(o.tot.valore)+'</small></div><button class="btn chiaro" data-riapri="'+i+'">Riapri</button></div>'; }).join(''):'<div class="vuoto">Qui trovi gli ordini che hai confermato come inviati (salvati su questo dispositivo).</div>';
+    return;
+  }
+  var l=righe(), c=state.cliente;
+  var h='<div class="cliente-ordine"><div><span class="etichetta">Cliente</span><b>'+esc(c.nome||'Non ancora scelto')+'</b>'+(c.codice?'<small>Cod. '+esc(c.codice)+'</small>':'')+'</div><button class="btn chiaro" data-az="cliente">'+(c.nome?'Cambia':'Scegli')+'</button></div><div id="stato"></div>';
+  if(!l.length){ corpo.innerHTML=h+'<div class="vuoto">L’ordine è vuoto.<br>Scegli la settimana e aggiungi i contenitori dal catalogo.</div>'; piede.innerHTML=''; return; }
+  var gruppi=new Map(); l.forEach(function(r){ if(!gruppi.has(r.sett)) gruppi.set(r.sett,[]); gruppi.get(r.sett).push(r); });
+  gruppi.forEach(function(arr,sett){
+    var t=totali(arr), passata=!futura(sett);
+    h+='<div class="gruppo'+(passata?' passata':'')+'"><h3>Settimana '+esc(sett)+(passata?' — già passata':'')+'<small>'+intero(t.piante)+' piante · '+euro(t.valore)+'</small></h3>';
+    if(passata && state.settimana) h+='<button class="link" data-sposta="'+esc(sett)+'">Sposta tutto alla settimana '+esc(state.settimana)+'</button>';
+    arr.forEach(function(r){
+      var x=calcola(r), a=x.a, k=esc(r.codice+'|'+r.sett), uno=a.accessorio?'pezzo':'contenitore';
+      h+='<div class="riga" data-k="'+k+'">'+(a.foto?'<img src="'+esc(a.foto)+'" alt="">':'<span class="mini"></span>')+
+        '<div><div class="nome">'+esc(a.nome)+'</div><div class="meta">'+a.codice+' · '+esc(a.accessorio?'Vasetto':a.serie||a.categoria)+' · '+intero(x.piante||x.pezzi)+(a.accessorio?' pz':' piante')+'</div></div>'+
+        '<div class="val">'+(x.prezzo==null&&r.qta?'—':euro(x.valore))+'</div>'+
+        '<div class="controlli"><div class="passo"><button data-d="-1" aria-label="Togli uno a pagamento">−</button><input data-campo="qta" type="number" min="0" inputmode="numeric" value="'+r.qta+'" aria-label="Quantità a pagamento"><button data-d="1" aria-label="Aggiungi uno a pagamento">+</button></div>'+
+        (a.formati.length>1?'<select data-campo="formato" aria-label="Formato">'+a.formati.map(function(f){ return '<option value="'+f+'"'+(f===r.formato?' selected':'')+'>'+f+' fori</option>'; }).join('')+'</select>':'<span class="meta">'+etichettaFormato(a,r.formato)+'</span>')+
+        '<button class="x" data-elimina aria-label="Rimuovi riga">✕</button></div>'+
+        '<div class="controlli"><label class="campo-prezzo'+(x.da==='manuale'?' modificato':'')+'">Prezzo €<input class="pz" data-campo="prezzo" inputmode="decimal" value="'+(x.prezzo==null?'':String(x.prezzo).replace('.',','))+'" aria-label="Prezzo unitario di '+esc(a.nome)+'"></label>'+
+        '<span class="meta">'+NOMI_FONTE[x.da]+'</span>'+(x.da==='manuale'?'<button class="link" data-ripristina>Ripristina</button>':'')+'</div>'+
+        '<div class="controlli"><button class="mini-btn dono" data-om="aggiungi">+ 1 '+uno+' omaggio</button><button class="mini-btn" data-om="converti"'+(r.qta?'':' disabled')+'>Converti 1 in omaggio</button></div>'+
+        '<div class="controlli"><button class="mini-btn" data-ripeti aria-expanded="'+(ripetiAperto===r.codice+'|'+r.sett)+'">⧉ Ripeti in altre settimane</button></div>'+
+        (ripetiAperto===r.codice+'|'+r.sett?'<div class="controlli ripeti"><span class="meta">Tocca le settimane in cui copiare questa riga (quantità, omaggi, formato e prezzo):</span>'+SETTIMANE.filter(function(s){ return s.key!==r.sett; }).map(function(s){ var c=state.righe[r.codice+'|'+s.key]; return '<button class="sett-copia" data-copia="'+s.key+'"'+(c?' disabled title="Già nell’ordine"':'')+'>'+(c?'✓ ':'')+s.key+'<small>'+esc(s.mese)+'</small></button>'; }).join('')+'</div>':'')+
+        (x.om?'<div class="controlli omaggio"><b>Omaggio: '+conta(x.om,uno,a.accessorio?'pezzi':'contenitori')+(a.accessorio?'':' · '+intero(x.pianteOm)+' piante')+'</b><button class="mini-btn" data-om="paga">Riporta 1 a pagamento</button><button class="mini-btn" data-om="togli">Togli 1</button></div>':'')+
+        '</div>';
+    });
+    h+='</div>';
+  });
+  var t=totali(l);
+  h+='<div class="totali"><span>'+conta(t.n,'riga','righe')+' · '+conta(t.cont,'contenitore','contenitori')+' · '+intero(t.piante)+' piante'+(t.pezzi?' · '+conta(t.pezzi,'vasetto','vasetti'):'')+'</span><span class="grande">'+euro(t.valore)+'</span>'+(riassuntoOmaggi(t)?'<span class="dono-tot">Di cui in omaggio: '+riassuntoOmaggi(t)+'</span>':'')+'<small>Esclusi brevetti, supplementi, trasporto e IVA.'+(t.nd?' Alcuni articoli non hanno ancora un prezzo.':'')+'</small></div>';
+  h+='<div class="campi">'+
+    '<label class="tutto">Destinatario (se diverso)<input data-c="destinatario" value="'+esc(c.destinatario||'')+'"></label>'+
+    '<label>Persona di riferimento<input data-c="referente" value="'+esc(c.referente||'')+'"></label>'+
+    '<label>Cellulare per la consegna<input data-c="telefono" type="tel" value="'+esc(c.telefono||'')+'"></label>'+
+    '<label class="tutto">Note<textarea id="note" rows="2" placeholder="Consegna, omaggi, richieste…">'+esc(state.note)+'</textarea></label>'+
+    '</div>';
+  corpo.innerHTML=h; corpo.scrollTop=sx;
+  piede.innerHTML='<button class="btn primario" data-az="riepilogo">Rivedi il riepilogo e invia →</button><button class="btn rosso" data-az="svuota">Svuota</button>';
+}
+function copiaRiga(k, sett){
+  var r=state.righe[k]; if(!r || state.righe[r.codice+'|'+sett]) return;
+  state.righe[r.codice+'|'+sett]=Object.assign({},r,{sett:sett});
+  salva(); barra(); settimane();
+}
+
+/* ---------- riepilogo (copia commissione) ---------- */
+function info(){
+  var c=state.cliente;
+  return {stagione:CAT.stagione, agente:CAT.agente, data:new Date().toLocaleDateString('it-IT'), cliente:c.nome||'', codice:c.codice||'',
+    destinatario:c.destinatario||'', referente:c.referente||'', telefono:c.telefono||'', note:(state.note||'').trim(),
+    giorno:function(k){ var p=k.split('/').map(Number); return lunedi(p[0],p[1]).toLocaleDateString('it-IT',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}); }};
+}
+function modelloOrdine(){ return Commissione.modello(righe().map(function(r){ return {r:r, x:calcola(r)}; }), CAT.categorie.map(function(c){ return c.nome; })); }
+function problemi(){
+  var p=[];
+  if(!state.cliente.nome) p.push('Scegli il cliente.');
+  if(righe().some(function(r){ return !futura(r.sett); })) p.push('Ci sono righe su settimane già passate: spostale o rimuovile.');
+  return p;
+}
+function apriRiepilogo(){
+  if(!righe().length) return;
+  var p=problemi();
+  $('#riepilogoCorpo').innerHTML='<div id="stato">'+(p.length?'<div class="avviso err">'+p.map(esc).join('<br>')+'</div>':'')+'</div>'+Commissione.html(modelloOrdine(),info());
+  var d=$('#dlgRiepilogo'); if(!d.open) d.showModal(); $('#riepilogoCorpo').scrollTop=0;
+  preparaDocumenti().catch(function(){});
+}
+function stato(html,errore){ var s=$($('#dlgRiepilogo').open?'#riepilogoCorpo #stato':'#ordineCorpo #stato'); if(!s) return; s.innerHTML='<div class="avviso'+(errore?' err':'')+'">'+html+'</div>'; s.scrollIntoView({block:'nearest'}); }
+
+/* ---------- esportazioni ---------- */
+var CDN='https://cdn.jsdelivr.net/npm/', scripts={}, logoPdf=null, preparato=null;
+function carica(url){
+  if(!scripts[url]) scripts[url]=new Promise(function(ok,no){
+    var s=document.createElement('script'); s.src=CDN+url;
+    s.onload=ok; s.onerror=function(){ delete scripts[url]; s.remove(); no(new Error(url)); }; document.head.appendChild(s);
+  });
+  return scripts[url];
+}
+function caricaLogo(){
+  return new Promise(function(ok){
+    if(logoPdf) return ok();
+    var i=new Image();
+    i.onload=function(){ try{ var c=document.createElement('canvas'); c.width=753; c.height=132; var g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,753,132); g.drawImage(i,0,0,753,132); logoPdf=c.toDataURL('image/png'); }catch(e){ console.warn(e); } ok(); };
+    i.onerror=function(){ ok(); }; i.src='img/logo-dummenorange.svg';
+  });
+}
+function caricaXLSX(){ return carica('xlsx@0.18.5/dist/xlsx.full.min.js'); }
+function caricaPDF(){ return carica('jspdf@2.5.1/dist/jspdf.umd.min.js').then(function(){ return carica('jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js'); }).then(caricaLogo); }
+/* carica in anticipo ciò che serve per gli allegati; "preparato" resta true anche se qualcosa fallisce */
+var tentativoFatto=false;
+function preparaDocumenti(){
+  if(!preparato) preparato=Promise.all([caricaXLSX(),caricaPDF()]).then(function(){ tentativoFatto=true; },function(e){ tentativoFatto=true; preparato=null; throw e; });
+  return preparato;
+}
+function pronti(){ return !!(window.XLSX && window.jspdf && window.jspdf.jsPDF && window.jspdf.jsPDF.API.autoTable); }
+function nomeFile(){ return 'Ordine_RedFox_'+(piano(state.cliente.nome||'cliente').replace(/[^a-z0-9]+/g,'_'))+'_'+new Date().toLocaleDateString('sv-SE'); }
+function tabella(lista){
+  var rows=[['SETT','CODICE','VARIETÀ','SERIE','CATEGORIA','FORMATO','Q.TÀ A PAGAMENTO','Q.TÀ OMAGGIO','PIANTE/PEZZI TOTALI','DI CUI OMAGGIO','€ UNITARIO','VALORE €','FONTE PREZZO']];
+  lista.forEach(function(r){ var x=calcola(r); rows.push([r.sett,r.codice,x.a.nome,x.a.serie,x.a.categoria,x.a.accessorio?'pz':r.formato,r.qta,x.om,x.piante||x.pezzi,x.pianteOm||x.pezziOm,x.prezzo==null?'da definire':x.prezzo,Number(x.valore.toFixed(2)),NOMI_FONTE[x.da]]); });
+  return rows;
+}
+function intestazione(){
+  var c=state.cliente;
+  return [['ORDINE RED FOX — stagione '+CAT.stagione],['Agente',CAT.agente],['Data',new Date().toLocaleDateString('it-IT')],['Cliente',((c.codice||'')+' '+(c.nome||'')).trim()],['Destinatario',c.destinatario||''],['Riferimento',c.referente||''],['Telefono',c.telefono||''],['Note',state.note||'']];
+}
+function cartella(){
+  var wb=XLSX.utils.book_new(), l=righe(), t=totali(l);
+  var com=Commissione.excel(modelloOrdine(),info()), wc=XLSX.utils.aoa_to_sheet(com.righe);
+  wc['!cols']=com.larghezze.map(function(w){ return {wch:w}; });
+  XLSX.utils.book_append_sheet(wb,wc,'Commissione');
+  var righeX=intestazione().concat([[]],tabella(l),[[],['','','','','','TOTALE CONTENITORI',t.cont-t.contOm,t.contOm,t.piante+t.pezzi,t.pianteOm+t.pezziOm,'',Number(t.valore.toFixed(2))],['Esclusi brevetti, supplementi, trasporto e IVA']]);
+  var ws=XLSX.utils.aoa_to_sheet(righeX);
+  ws['!cols']=[13,9,30,20,26,19,18,14,20,15,11,11,22].map(function(w){ return {wch:w}; });
+  XLSX.utils.book_append_sheet(wb,ws,'Dettaglio');
+  var per={}; l.forEach(function(r){ (per[r.sett]=per[r.sett]||[]).push(r); });
+  Object.keys(per).sort(function(a,b){ return ordSett(a)-ordSett(b); }).forEach(function(s){
+    var a=[['CODICE','VARIETÀ','SERIE','FORMATO','QUANTITÀ TOTALE','DI CUI OMAGGIO','PIANTE/PEZZI']];
+    per[s].forEach(function(r){ var x=calcola(r); a.push([r.codice,x.a.nome,x.a.serie,x.a.accessorio?'pz':r.formato,x.cont,x.om,x.piante||x.pezzi]); });
+    var w=XLSX.utils.aoa_to_sheet(a); w['!cols']=[9,30,20,9,17,15,13].map(function(n){ return {wch:n}; });
+    XLSX.utils.book_append_sheet(wb,w,'Sett '+s.replace('/','-'));
+  });
+  return wb;
+}
+function testo(){
+  var l=righe(), t=totali(l), c=state.cliente, s='NUOVO ORDINE RED FOX — stagione '+CAT.stagione+'\n\n';
+  s+='Cliente: '+(c.codice?c.codice+' — ':'')+(c.nome||'-')+'\n';
+  if(c.destinatario) s+='Destinatario: '+c.destinatario+'\n';
+  if(c.referente) s+='Riferimento: '+c.referente+'\n';
+  if(c.telefono) s+='Telefono: '+c.telefono+'\n';
+  var M=modelloOrdine();
+  M.settimane.forEach(function(w){
+    s+='\nSETTIMANA '+w.sett+' (dal '+info().giorno(w.sett)+')\n';
+    w.righe.forEach(function(m){
+      var q=function(n){ return m.acc?n+' pz':n+' x '+m.formato+' = '+(n*m.formato)+' piante'; };
+      s+='• '+m.codice+' '+m.nome+(m.serie?' ('+m.serie+')':'')+' — ';
+      if(m.q) s+=q(m.q)+(m.prezzo!=null?' @ '+unit(m.prezzo):'');
+      if(m.om) s+=(m.q?' + ':'')+q(m.om)+' IN OMAGGIO';
+      s+='\n';
+    });
+    s+='  Totale settimana: '+Commissione.quantita(w.tot)+' · '+euro(w.tot.valore)+'\n';
+  });
+  s+='\nTOTALE: '+t.n+' righe · '+t.cont+' contenitori · '+intero(t.piante)+' piante'+(t.pezzi?' · '+intero(t.pezzi)+' vasetti':'')+' · '+euro(t.valore)+' (esclusi brevetti, supplementi, trasporto e IVA)\n';
+  if(riassuntoOmaggi(t)) s+='Di cui in omaggio: '+riassuntoOmaggi(t)+'\n';
+  if(state.note) s+='\nNote: '+state.note+'\n';
+  return s;
+}
+function excel(){
+  if(!window.XLSX){ toast('Preparo il file Excel…'); caricaXLSX().then(excel,scaricaCSV); return; }
+  XLSX.writeFile(cartella(),nomeFile()+'.xlsx');
+}
+function scaricaCSV(){
+  var csv=Commissione.excel(modelloOrdine(),info()).righe.map(function(r){ return r.map(function(c){ return '"'+String(c==null?'':c).replace(/"/g,'""')+'"'; }).join(';'); }).join('\r\n');
+  var a=document.createElement('a'); a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv'})); a.download=nomeFile()+'.csv'; a.click();
+  toast('Libreria Excel non raggiungibile: scaricato un file CSV');
+}
+function documentoPDF(){ return Commissione.pdf(modelloOrdine(),info(),logoPdf); }
+function scaricaPDF(){
+  if(!pronti()){ toast('Preparo il PDF…'); preparaDocumenti().then(scaricaPDF,function(){ stato('Non riesco a preparare il PDF: controlla la connessione, oppure usa “Stampa” e salva come PDF.',true); }); return; }
+  documentoPDF().save(nomeFile()+'.pdf');
+}
+function stampa(){ $('#stampa').innerHTML=Commissione.html(modelloOrdine(),info()); window.print(); }
+function controlla(){
+  var p=problemi();
+  if(p.length){ stato(p.map(esc).join('<br>'),true); return false; }
+  return true;
+}
+function allega(form,nome,contenuto,file,tipo){
+  var i=document.createElement('input'), dt=new DataTransfer();
+  i.type='file'; i.name=nome; dt.items.add(new File([contenuto],file,{type:tipo})); i.files=dt.files; form.appendChild(i);
+}
+function invia(){
+  if(!controlla()) return;
+  if(!pronti() && !tentativoFatto){ stato('Sto preparando PDF ed Excel: tocca di nuovo “Invia” tra un istante.'); preparaDocumenti().catch(function(){}); return; }
+  var t=totali(), c=state.cliente;
+  var f=document.createElement('form');
+  f.method='POST'; f.action='https://formsubmit.co/'+EMAIL_ORDINI; f.enctype='multipart/form-data'; f.target='_blank'; f.hidden=true;
+  var campi={_subject:'Ordine Red Fox — '+c.nome+' — '+new Date().toLocaleDateString('it-IT'), _captcha:'false', _template:'table',
+    Cliente:((c.codice||'')+' '+c.nome).trim(), Riepilogo:testo(), Righe:t.n, Contenitori:t.cont, Piante:t.piante, Omaggi:riassuntoOmaggi(t)||'nessuno', Valore:euro(t.valore)};
+  Object.keys(campi).forEach(function(n){ var i=document.createElement('textarea'); i.name=n; i.value=campi[n]; f.appendChild(i); });
+  var mancanti=[];
+  try{ allega(f,'attachment',documentoPDF().output('arraybuffer'),nomeFile()+'.pdf','application/pdf'); }catch(e){ console.warn(e); mancanti.push('PDF'); }
+  try{ allega(f,'attachment2',XLSX.write(cartella(),{bookType:'xlsx',type:'array'}),nomeFile()+'.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); }catch(e){ console.warn(e); mancanti.push('Excel'); }
+  document.body.appendChild(f); f.submit(); f.remove();
+  stato('<b>Controlla la scheda di FormSubmit che si è aperta.</b> Il portale non può sapere da solo se l’email è partita.'+(mancanti.length?' <b>Attenzione: non allegato '+mancanti.join(' e ')+'</b>: scaricalo e mandalo a parte.':'')+'<br><button class="btn scuro" data-az="confermato">Sì, inviato: archivia</button><button class="btn chiaro" data-az="mailto">Non è partito: usa la mia email</button>');
+}
+function archivia(){
+  var l=righe(); if(!l.length) return;
+  state.storico.unshift({data:Date.now(), cliente:Object.assign({},state.cliente), note:state.note, tot:totali(l),
+    righe:l.map(function(r){ var x=calcola(r); return Object.assign({},r,{prezzoManuale:x.prezzo==null?undefined:x.prezzo}); })});
+  state.storico=state.storico.slice(0,50);
+  state.righe={}; state.note=''; salva(); barra(); settimane(); prodotti(); $('#dlgRiepilogo').close(); tab='storico'; ordine(); toast('Ordine archiviato');
+}
+function riapri(i){
+  var o=state.storico[i]; if(!o) return;
+  if(righe().length && !confirm('L’ordine in corso verrà sostituito. Continuare?')) return;
+  state.cliente=Object.assign({},o.cliente); state.note=o.note||''; state.righe={};
+  o.righe.forEach(function(r){ if(PER_CODICE[r.codice]) state.righe[r.codice+'|'+r.sett]=Object.assign({},r); });
+  salva(); testataCliente(); barra(); settimane(); prodotti(); tab='ordine'; ordine();
+}
+
+/* ---------- eventi ---------- */
+function eventi(){
+  $('#categorie').addEventListener('click',function(e){
+    var b=e.target.closest('[data-cat]'); if(!b) return;
+    state.cat=b.dataset.cat; state.serie=''; state.q=''; $('#cerca').value=''; salva(); categorie(); prodotti(); window.scrollTo({top:0});
+    var s=$('#categorie [aria-current="true"]'); if(s && window.innerWidth<=900) $('#categorie').scrollLeft=s.offsetLeft-12;
+  });
+  $('#serieChips').addEventListener('click',function(e){ var b=e.target.closest('[data-serie]'); if(!b) return; state.serie=b.dataset.serie; salva(); var x=this.scrollLeft; prodotti(); this.scrollLeft=x; });
+  $('#settimane').addEventListener('click',function(e){ var b=e.target.closest('[data-sett]'); if(!b) return; state.settimana=b.dataset.sett; salva(); settimane(); prodotti(); });
+  var tm; $('#cerca').addEventListener('input',function(e){ clearTimeout(tm); tm=setTimeout(function(){ state.q=e.target.value; prodotti(); window.scrollTo({top:0}); },180); });
+  $('#fNovita').addEventListener('click',function(){ state.fNovita=!state.fNovita; salva(); vista(); prodotti(); });
+  $('#fOrdine').addEventListener('click',function(){ state.fOrdine=!state.fOrdine; salva(); vista(); prodotti(); });
+  $('#vGriglia').addEventListener('click',function(){ state.vista='griglia'; salva(); vista(); prodotti(); });
+  $('#vElenco').addEventListener('click',function(){ state.vista='elenco'; salva(); vista(); prodotti(); });
+
+  var P=$('#prodotti');
+  P.addEventListener('click',function(e){
+    var card=e.target.closest('.prod'); if(!card) return;
+    var a=PER_CODICE[card.dataset.code], r=state.righe[a.codice+'|'+state.settimana];
+    if(e.target.closest('[data-zoom]')){ if(!a.foto) return; $('#fotoGrande').src=a.foto; $('#fotoGrande').alt=a.nome; $('#fotoDida').textContent=a.codice+' · '+a.nome+(a.serie?' · '+a.serie:''); $('#dlgFoto').showModal(); return; }
+    var f=e.target.closest('[data-formato]');
+    if(f){ card.dataset.formato=f.dataset.formato; if(r) imposta(a.codice,state.settimana,r.qta,+f.dataset.formato); aggiornaScheda(card); return; }
+    var p=e.target.closest('[data-passo]');
+    if(p){ if(!state.settimana) return; imposta(a.codice,state.settimana,(r?r.qta:0)+ +p.dataset.passo, +(card.dataset.formato||0)||null); aggiornaScheda(card); }
+  });
+  P.addEventListener('input',function(e){
+    if(!e.target.matches('.passo input') || !state.settimana) return;
+    var card=e.target.closest('.prod'); imposta(card.dataset.code,state.settimana,e.target.value,+(card.dataset.formato||0)||null); aggiornaScheda(card);
+  });
+
+  $('#btnCliente').addEventListener('click',function(){ $('#cercaCliente').value=''; listaClienti(); $('#dlgCliente').showModal(); });
+  $('#cercaCliente').addEventListener('input',listaClienti);
+  $('#listaClienti').addEventListener('click',function(e){ var b=e.target.closest('[data-nome]'); if(!b) return; scegliCliente(b.dataset.codice,b.dataset.nome); $('#dlgCliente').close(); if($('#dlgOrdine').open) ordine(); if($('#dlgRiepilogo').open) apriRiepilogo(); });
+  $('#btnOrdine').addEventListener('click',function(){ apriOrdine('ordine'); });
+  $('#tabOrdine').addEventListener('click',function(){ tab='ordine'; ordine(); });
+  $('#tabStorico').addEventListener('click',function(){ tab='storico'; ordine(); });
+  $$('dialog').forEach(function(d){ d.addEventListener('click',function(e){ if(e.target===d || e.target.closest('[data-chiudi]')) d.close(); }); });
+  $('#dlgOrdine').addEventListener('close',function(){ prodotti(); });
+
+  function azione(az){
+    if(az==='cliente') $('#btnCliente').click();
+    else if(az==='riepilogo') apriRiepilogo();
+    else if(az==='invia') invia();
+    else if(az==='confermato') archivia();
+    else if(az==='mailto') location.href='mailto:'+EMAIL_ORDINI+'?subject='+encodeURIComponent('Ordine Red Fox — '+state.cliente.nome)+'&body='+encodeURIComponent(testo());
+    else if(az==='whatsapp'){ if(controlla()) window.open('https://wa.me/?text='+encodeURIComponent(testo()),'_blank','noopener'); }
+    else if(az==='pdf') scaricaPDF();
+    else if(az==='excel') excel();
+    else if(az==='stampa') stampa();
+    else if(az==='svuota' && confirm('Svuotare tutto l’ordine?')){ state.righe={}; salva(); barra(); settimane(); ordine(); }
+  }
+  $('#dlgRiepilogo').addEventListener('click',function(e){ var b=e.target.closest('[data-az]'); if(b) azione(b.dataset.az); });
+  $('#dlgOrdine').addEventListener('click',function(e){
+    var az=e.target.closest('[data-az]');
+    if(az){ azione(az.dataset.az); return; }
+    var ri=e.target.closest('[data-riapri]'); if(ri){ riapri(+ri.dataset.riapri); return; }
+    var sp=e.target.closest('[data-sposta]');
+    if(sp){ righe().filter(function(r){ return r.sett===sp.dataset.sposta; }).forEach(function(r){
+        var k=r.codice+'|'+state.settimana, gia=state.righe[k];
+        if(gia && gia.formato!==r.formato) return;        /* formati diversi: non sommare */
+        delete state.righe[r.codice+'|'+r.sett];
+        if(gia){ gia.qta+=r.qta; gia.omaggio=(gia.omaggio||0)+(r.omaggio||0); } else { r.sett=state.settimana; state.righe[k]=r; }
+      }); salva(); barra(); settimane(); ordine(); return; }
+    var riga=e.target.closest('.riga'); if(!riga) return;
+    var r=state.righe[riga.dataset.k]; if(!r) return;
+    var d=e.target.closest('[data-d]'), om=e.target.closest('[data-om]');
+    if(d){ imposta(r.codice,r.sett,r.qta+ +d.dataset.d); ordine(); }
+    else if(om){ omaggio(riga.dataset.k,om.dataset.om); ordine(); }
+    else if(e.target.closest('[data-ripeti]')){ ripetiAperto=ripetiAperto===riga.dataset.k?null:riga.dataset.k; ordine(); }
+    else if(e.target.closest('[data-copia]')){ var s=e.target.closest('[data-copia]').dataset.copia; copiaRiga(riga.dataset.k,s); ordine(); toast('Copiata nella settimana '+s); }
+    else if(e.target.closest('[data-ripristina]')){ delete r.prezzoManuale; salva(); barra(); ordine(); }
+    else if(e.target.closest('[data-elimina]')){ togli(riga.dataset.k); ordine(); }
+  });
+  $('#dlgOrdine').addEventListener('change',function(e){
+    var riga=e.target.closest('.riga'); if(!riga) { return; }
+    var r=state.righe[riga.dataset.k]; if(!r) return;
+    var c=e.target.dataset.campo;
+    if(c==='qta') imposta(r.codice,r.sett,e.target.value);
+    else if(c==='formato'){ r.formato=+e.target.value; salva(); barra(); }
+    else if(c==='prezzo'){ var v=e.target.value.replace(/[€\s]/g,''); if(v==='') delete r.prezzoManuale; else if(/^(\d+([.,]\d*)?|[.,]\d+)$/.test(v)) r.prezzoManuale=num(v); else toast('Prezzo non valido: scrivi per esempio 0,25'); salva(); barra(); }
+    ordine();
+  });
+  $('#dlgOrdine').addEventListener('input',function(e){
+    var c=e.target.dataset.c;
+    if(c) state.cliente[c]=e.target.value; else if(e.target.id==='note') state.note=e.target.value; else return;
+    salva();
+  });
+  window.addEventListener('resize',altezzaTestata);
+  window.addEventListener('scroll',function(){ if(coda.length) riempi(); },{passive:true});
+}
+
+/* collegamenti dalle altre pagine: ?cat= ?q= ?novita=1 ?sett= ?cliente= ?apri=ordine|storico|cliente */
+function daIndirizzo(){
+  var p=new URLSearchParams(location.search);
+  if(p.has('cat')||p.has('q')||p.has('novita')){
+    var cat=p.get('cat');
+    state.cat=CAT.categorie.some(function(c){ return c.nome===cat; })?cat:'tutte';
+    state.serie=''; state.fOrdine=false; state.fNovita=p.has('novita'); state.q=p.get('q')||'';
+    $('#cerca').value=state.q;
+  }
+  var s=p.get('sett'); if(SETTIMANE.some(function(x){ return x.key===s; })) state.settimana=s;
+  if(location.search){ salva(); history.replaceState(null,'',location.pathname); }
+  return p;
+}
+function clienteRichiesto(codice){
+  var c=riservato.clienti.filter(function(x){ return x.codice===codice; })[0];
+  if(!c || c.codice===state.cliente.codice) return;
+  var n=righe().length;
+  if(n && state.cliente.nome && !confirm('C’è un ordine in corso per '+state.cliente.nome+' ('+conta(n,'riga','righe')+'). Passarlo a '+c.nome+'?')) return;
+  scegliCliente(c.codice,c.nome);
+}
+function avvio(){
+  var p=daIndirizzo(), apri=p.get('apri');
+  $('#sottotitolo').textContent='Stagione '+CAT.stagione+' · Agente '+CAT.agente;
+  categorie(); settimane(); testataCliente(); vista(); eventi(); barra(); prodotti(); altezzaTestata();
+  if(p.get('cliente')) clienteRichiesto(p.get('cliente'));
+  if(apri==='ordine'||apri==='storico') apriOrdine(apri); else if(apri==='cliente') $('#btnCliente').click();
+}
+avvio();
+})();

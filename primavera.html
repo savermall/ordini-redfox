@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#12271c">
+<link rel="icon" href="data:,">
+<title>Red Fox · Ordine Primavera 2026/27</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=41">
+</head>
+<body>
+
+<header class="testata">
+  <div class="testata-in">
+    <div class="marchio">
+      <a class="torna" href="index.html" aria-label="Torna al Portale agenti"><span class="freccia" aria-hidden="true">‹</span>Portale<span class="torna-lungo"> Agenti</span></a>
+      <img src="img/logo-dummenorange.svg" alt="Dümmen Orange">
+      <div><strong>Red Fox</strong><span id="sottotitolo">Ordini</span></div>
+    </div>
+    <label class="ricerca">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="cerca" type="search" placeholder="Cerca varietà, serie o codice" autocomplete="off" aria-label="Cerca">
+    </label>
+    <button class="chip-cliente" id="btnCliente">
+      <span class="etichetta">Cliente</span><span id="nomeCliente">Scegli…</span>
+    </button>
+  </div>
+  <div class="settimane-box">
+    <div class="settimane-in">
+      <span class="etichetta">Consegna</span>
+      <div class="settimane" id="settimane" role="listbox" aria-label="Settimana di consegna"></div>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+  <nav class="categorie" id="categorie" aria-label="Categorie"></nav>
+
+  <main>
+    <div class="sezione-testa">
+      <div>
+        <h1 id="titolo">Tutto il catalogo</h1>
+        <p id="sottoconto"></p>
+      </div>
+      <div class="strumenti-vista">
+        <button class="filtro" id="fNovita" aria-pressed="false">Novità</button>
+        <button class="filtro" id="fOrdine" aria-pressed="false">Nell'ordine</button>
+        <div class="segmenti" role="group" aria-label="Vista">
+          <button id="vGriglia">Foto</button><button id="vElenco">Elenco</button>
+        </div>
+      </div>
+    </div>
+    <div class="serie-chips" id="serieChips"></div>
+    <div id="prodotti"></div>
+    <div id="fondo"></div>
+  </main>
+</div>
+
+<div class="barra">
+  <div class="barra-in">
+    <dl>
+      <div><dt>Contenitori</dt><dd id="bCont">0</dd></div>
+      <div><dt>Piante</dt><dd id="bPiante">0</dd></div>
+      <div><dt>Valore</dt><dd id="bVal">0,00 €</dd></div>
+    </dl>
+    <button class="btn primario" id="btnOrdine">Il mio ordine <span class="conta" id="bRighe">0</span></button>
+  </div>
+</div>
+
+<dialog id="dlgCliente" class="finestra">
+  <div class="finestra-testa"><h2>Cliente</h2><button class="x" data-chiudi aria-label="Chiudi">✕</button></div>
+  <div class="finestra-corpo">
+    <input id="cercaCliente" class="campo" placeholder="Nome o codice cliente" autocomplete="off" aria-label="Cerca cliente">
+    <div class="lista-clienti" id="listaClienti"></div>
+  </div>
+</dialog>
+
+<dialog id="dlgOrdine" class="cassetto">
+  <div class="finestra-testa">
+    <div class="segmenti"><button id="tabOrdine">Ordine</button><button id="tabStorico">Inviati</button></div>
+    <button class="x" data-chiudi aria-label="Chiudi">✕</button>
+  </div>
+  <div class="finestra-corpo" id="ordineCorpo"></div>
+  <div class="finestra-piede" id="ordinePiede"></div>
+</dialog>
+
+<dialog id="dlgRiepilogo" class="riepilogo" aria-label="Riepilogo ordine">
+  <div class="finestra-testa"><button class="btn chiaro" data-chiudi>‹ Carrello</button><h2>Riepilogo ordine</h2><button class="x" data-chiudi aria-label="Chiudi">✕</button></div>
+  <div class="finestra-corpo" id="riepilogoCorpo"></div>
+  <div class="finestra-piede">
+    <button class="btn primario" data-az="invia">Invia ordine via email (PDF + Excel)</button>
+    <button class="btn chiaro" data-az="pdf">Scarica PDF</button>
+    <button class="btn chiaro" data-az="excel">Excel</button>
+    <button class="btn chiaro" data-az="stampa">Stampa</button>
+    <button class="btn chiaro" data-az="whatsapp">WhatsApp</button>
+  </div>
+</dialog>
+
+<dialog id="dlgFoto" class="lente"><button class="x" data-chiudi aria-label="Chiudi">✕</button><img id="fotoGrande" alt=""><p id="fotoDida"></p></dialog>
+
+<div id="toast" role="status"></div>
+<div id="stampa"></div>
+
+<script src="data.js?v=41" defer></script>
+<script src="formati.js?v=41" defer></script>
+<script src="modifiche.js?v=41" defer></script>
+<script src="listino.js?v=41" defer></script>
+<script src="catalogo.js?v=41" defer></script>
+<script src="commissione.js?v=41" defer></script>
+<script src="agenti.js?v=41" defer></script>
+<script src="accesso.js?v=41" data-avvia="app.js?v=41" defer></script>
+</body>
+</html>

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#12271c">
+<link rel="icon" href="data:,">
+<title>I miei clienti · Red Fox</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=40">
+</head>
+<body class="home">
+
+<header class="h-barra">
+  <div class="h-in">
+    <a class="h-marchio" href="index.html"><img src="img/logo-dummenorange.svg" alt="Dümmen Orange"><span><b>Red Fox</b><small>Portale Agenti</small></span></a>
+    <nav class="h-menu" aria-label="Menu principale">
+      <a href="clienti.html" aria-current="page">I miei clienti</a>
+      <a href="primavera.html?cat=tutte">Catalogo</a>
+      <a href="primavera.html?novita=1">Novità</a>
+      <a href="primavera.html?apri=ordine">Il mio ordine</a>
+      <a href="primavera.html?apri=storico">Ordini inviati</a>
+    </nav>
+    <div class="h-agente"><i aria-hidden="true" id="iniziale"></i><span><small>Agente</small><b id="agente"></b></span><button class="link" data-esci>Esci</button></div>
+  </div>
+</header>
+
+<main class="h-corpo">
+  <section>
+    <div class="h-titolo"><h2>I miei clienti</h2><span class="meta" id="quanti"></span></div>
+    <input id="filtro" class="campo c-filtro" type="search" placeholder="Cerca per nome o codice" aria-label="Cerca cliente" autocomplete="off">
+    <div class="c-elenco" id="elenco"></div>
+  </section>
+</main>
+
+<script src="data.js?v=41"></script>
+<script src="formati.js?v=41"></script>
+<script src="modifiche.js?v=41"></script>
+<script src="catalogo.js?v=41"></script>
+<script src="agenti.js?v=41"></script>
+<script src="accesso.js?v=41" data-avvia="clienti-pagina.js?v=41"></script>
+</body>
+</html>
