@@ -238,51 +238,95 @@ function scegliCliente(codice,nome){
 /* ---------- ordine ---------- */
 var tab='ordine', ripetiAperto=null;
 function apriOrdine(t){ preparaDocumenti().catch(function(){}); ripetiAperto=null; tab=t||'ordine'; ordine(); var d=$('#dlgOrdine'); if(!d.open) d.showModal(); }
+/* ---------- carrello a tutto schermo: settimana > categoria e serie > righe ---------- */
+function gruppiSerie(arr){
+  var m=new Map();
+  arr.forEach(function(r){ var a=PER_CODICE[r.codice], k=a.categoria+'\u0001'+(a.accessorio?'':a.serie); if(!m.has(k)) m.set(k,{cat:a.categoria, serie:a.accessorio?'':a.serie, acc:a.accessorio, righe:[]}); m.get(k).righe.push(r); });
+  return Array.from(m.values());
+}
+function quantiTesto(t){ var p=[]; if(t.cont) p.push(conta(t.cont,'contenitore','contenitori')); if(t.piante) p.push(intero(t.piante)+' piante'); if(t.pezzi) p.push(conta(t.pezzi,'vasetto','vasetti')); return p.join(' · '); }
+function rigaCarrello(r){
+  var x=calcola(r), a=x.a, k=r.codice+'|'+r.sett, uno=a.accessorio?'pezzo':'contenitore', aperto=ripetiAperto===k;
+  return '<div class="riga" data-k="'+esc(k)+'">'+
+    (a.foto?'<img src="'+esc(a.foto)+'" alt="">':'<span class="mini"></span>')+
+    '<div class="r-art"><div class="nome">'+esc(a.nome)+'</div><div class="meta">'+a.codice+(a.accessorio?' · Vasetto':'')+'</div></div>'+
+    '<div class="r-formato">'+(a.formati.length>1?'<select data-campo="formato" aria-label="Formato">'+a.formati.map(function(f){ return '<option value="'+f+'"'+(f===r.formato?' selected':'')+'>'+f+' fori</option>'; }).join('')+'</select>':'<span>'+etichettaFormato(a,r.formato)+'</span>')+'</div>'+
+    '<div class="r-qta"><div class="passo"><button data-d="-1" aria-label="Togli uno a pagamento">−</button><input data-campo="qta" type="number" min="0" inputmode="numeric" value="'+r.qta+'" aria-label="Quantità a pagamento"><button data-d="1" aria-label="Aggiungi uno a pagamento">+</button></div></div>'+
+    '<div class="r-piante"><b>'+intero(x.piante||x.pezzi)+'</b> <small>'+(a.accessorio?'pz':'piante')+'</small></div>'+
+    '<div class="r-prezzo"><label class="campo-prezzo'+(x.da==='manuale'?' modificato':'')+'">€<input class="pz" data-campo="prezzo" inputmode="decimal" value="'+(x.prezzo==null?'':String(x.prezzo).replace('.',','))+'" aria-label="Prezzo unitario di '+esc(a.nome)+'"></label><small>'+NOMI_FONTE[x.da]+(x.da==='manuale'?' · <button class="link" data-ripristina>Ripristina</button>':'')+'</small></div>'+
+    '<div class="val">'+(x.prezzo==null&&r.qta?'—':euro(x.valore))+'</div>'+
+    '<button class="x" data-elimina aria-label="Rimuovi '+esc(a.nome)+'">✕</button>'+
+    '<div class="r-azioni"><button class="mini-btn dono" data-om="aggiungi">+ 1 omaggio</button><button class="mini-btn" data-om="converti"'+(r.qta?'':' disabled')+'>Converti 1 in omaggio</button><button class="mini-btn" data-ripeti aria-expanded="'+aperto+'">⧉ Ripeti in altre settimane</button></div>'+
+    (aperto?'<div class="r-sotto ripeti"><span class="meta">Tocca le settimane in cui copiare questa riga (quantità, omaggi, formato e prezzo):</span>'+SETTIMANE.filter(function(s){ return s.key!==r.sett; }).map(function(s){ var c=state.righe[r.codice+'|'+s.key]; return '<button class="sett-copia" data-copia="'+s.key+'"'+(c?' disabled title="Già nell’ordine"':'')+'>'+(c?'✓ ':'')+s.key+'<small>'+esc(s.mese)+'</small></button>'; }).join('')+'</div>':'')+
+    (x.om?'<div class="r-sotto omaggio"><b>Omaggio: '+conta(x.om,uno,a.accessorio?'pezzi':'contenitori')+(a.accessorio?'':' · '+intero(x.pianteOm)+' piante')+'</b><button class="mini-btn" data-om="paga">Riporta 1 a pagamento</button><button class="mini-btn" data-om="togli">Togli 1</button></div>':'')+
+    '</div>';
+}
+function settimanaCarrello(arr,sett){
+  var t=totali(arr), passata=!futura(sett), p=sett.split('/').map(Number);
+  var altre=SETTIMANE.filter(function(s){ return s.key!==sett; });
+  var h='<section class="gruppo'+(passata?' passata':'')+'" data-settimana="'+esc(sett)+'" id="sett-'+sett.replace('/','-')+'">'+
+    '<header class="g-testa"><div><h3>Settimana '+esc(sett)+'</h3><span>consegna dal '+lunedi(p[0],p[1]).toLocaleDateString('it-IT',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'})+(passata?' — già passata':'')+'</span></div>'+
+    '<div class="g-tot"><b>'+euro(t.valore)+'</b><span>'+quantiTesto(t)+'</span></div></header>'+
+    '<div class="g-azioni"><label>Tutta la settimana in <select data-dest aria-label="Settimana di destinazione">'+altre.map(function(s){ return '<option value="'+s.key+'"'+(passata&&s.key===state.settimana?' selected':'')+'>'+s.key+' · '+esc(s.mese)+'</option>'; }).join('')+'</select></label>'+
+    '<button class="mini-btn" data-w="copia">Copia</button><button class="mini-btn" data-w="sposta">Sposta</button>'+
+    '<button class="mini-btn piu" data-w="aggiungi"'+(passata?' hidden':'')+'>+ Aggiungi piante</button></div>'+
+    '<div class="g-colonne" aria-hidden="true"><span></span><span>Articolo</span><span>Formato</span><span>Quantità</span><span>Totale</span><span>Prezzo unitario</span><span>Importo</span><span></span></div>';
+  gruppiSerie(arr).forEach(function(g){
+    var s=totali(g.righe), prezzi=g.righe.map(function(r){ return calcola(r).prezzo; }), uguale=prezzi.every(function(v){ return v===prezzi[0]; });
+    h+='<div class="g-serie" data-cat="'+esc(g.cat)+'" data-serie="'+esc(g.serie)+'"><div class="g-nome"><b>'+esc(g.serie||g.cat)+'</b>'+(g.serie?'<small>'+esc(g.cat)+'</small>':'')+'</div>'+
+      '<span class="g-sub">'+quantiTesto(s)+' · <b>'+euro(s.valore)+'</b></span>'+
+      (g.acc?'':'<span class="g-prezzo"><label>Prezzo per serie € <input data-prezzo-serie inputmode="decimal" placeholder="'+(uguale&&prezzos(prezzi[0])||'vari')+'" aria-label="Prezzo unico per la serie '+esc(g.serie||g.cat)+'"></label><button class="mini-btn" data-w="serie">Applica</button></span>')+
+      '</div>'+g.righe.map(rigaCarrello).join('');
+  });
+  return h+'</section>';
+}
+function prezzos(v){ return v==null?'':String(v).replace('.',','); }
 function ordine(){
   $('#tabOrdine').setAttribute('aria-pressed',String(tab==='ordine'));
   $('#tabStorico').setAttribute('aria-pressed',String(tab==='storico'));
   var corpo=$('#ordineCorpo'), piede=$('#ordinePiede'), sx=corpo.scrollTop;
   if(tab==='storico'){
     piede.innerHTML='';
-    corpo.innerHTML=state.storico.length?state.storico.map(function(o,i){ return '<div class="storico"><div><b>'+esc(o.cliente.nome)+'</b><small>'+new Date(o.data).toLocaleString('it-IT',{dateStyle:'medium',timeStyle:'short'})+' · '+conta(o.tot.n,'riga','righe')+' · '+euro(o.tot.valore)+'</small></div><button class="btn chiaro" data-riapri="'+i+'">Riapri</button></div>'; }).join(''):'<div class="vuoto">Qui trovi gli ordini che hai confermato come inviati (salvati su questo dispositivo).</div>';
+    corpo.innerHTML='<div class="carrello-in">'+(state.storico.length?state.storico.map(function(o,i){ return '<div class="storico"><div><b>'+esc(o.cliente.nome)+'</b><small>'+new Date(o.data).toLocaleString('it-IT',{dateStyle:'medium',timeStyle:'short'})+' · '+conta(o.tot.n,'riga','righe')+' · '+euro(o.tot.valore)+'</small></div><button class="btn chiaro" data-riapri="'+i+'">Riapri</button></div>'; }).join(''):'<div class="vuoto">Qui trovi gli ordini che hai confermato come inviati (salvati su questo dispositivo).</div>')+'</div>';
     return;
   }
   var l=righe(), c=state.cliente;
-  var h='<div class="cliente-ordine"><div><span class="etichetta">Cliente</span><b>'+esc(c.nome||'Non ancora scelto')+'</b>'+(c.codice?'<small>Cod. '+esc(c.codice)+'</small>':'')+'</div><button class="btn chiaro" data-az="cliente">'+(c.nome?'Cambia':'Scegli')+'</button></div><div id="stato"></div>';
-  if(!l.length){ corpo.innerHTML=h+'<div class="vuoto">L’ordine è vuoto.<br>Scegli la settimana e aggiungi i contenitori dal catalogo.</div>'; piede.innerHTML=''; return; }
+  var h='<div class="carrello-in"><div class="cliente-ordine"><div><span class="etichetta">Cliente</span><b>'+esc(c.nome||'Non ancora scelto')+'</b>'+(c.codice?'<small>Cod. '+esc(c.codice)+'</small>':'')+'</div><button class="btn chiaro" data-az="cliente">'+(c.nome?'Cambia':'Scegli')+'</button></div><div id="stato"></div>';
+  if(!l.length){ corpo.innerHTML=h+'<div class="vuoto">L’ordine è vuoto.<br>Scegli la settimana e aggiungi i contenitori dal catalogo.<br><br><button class="btn primario" data-chiudi>Vai al catalogo</button></div></div>'; piede.innerHTML=''; return; }
   var gruppi=new Map(); l.forEach(function(r){ if(!gruppi.has(r.sett)) gruppi.set(r.sett,[]); gruppi.get(r.sett).push(r); });
-  gruppi.forEach(function(arr,sett){
-    var t=totali(arr), passata=!futura(sett);
-    h+='<div class="gruppo'+(passata?' passata':'')+'"><h3>Settimana '+esc(sett)+(passata?' — già passata':'')+'<small>'+intero(t.piante)+' piante · '+euro(t.valore)+'</small></h3>';
-    if(passata && state.settimana) h+='<button class="link" data-sposta="'+esc(sett)+'">Sposta tutto alla settimana '+esc(state.settimana)+'</button>';
-    arr.forEach(function(r){
-      var x=calcola(r), a=x.a, k=esc(r.codice+'|'+r.sett), uno=a.accessorio?'pezzo':'contenitore';
-      h+='<div class="riga" data-k="'+k+'">'+(a.foto?'<img src="'+esc(a.foto)+'" alt="">':'<span class="mini"></span>')+
-        '<div><div class="nome">'+esc(a.nome)+'</div><div class="meta">'+a.codice+' · '+esc(a.accessorio?'Vasetto':a.serie||a.categoria)+' · '+intero(x.piante||x.pezzi)+(a.accessorio?' pz':' piante')+'</div></div>'+
-        '<div class="val">'+(x.prezzo==null&&r.qta?'—':euro(x.valore))+'</div>'+
-        '<div class="controlli"><div class="passo"><button data-d="-1" aria-label="Togli uno a pagamento">−</button><input data-campo="qta" type="number" min="0" inputmode="numeric" value="'+r.qta+'" aria-label="Quantità a pagamento"><button data-d="1" aria-label="Aggiungi uno a pagamento">+</button></div>'+
-        (a.formati.length>1?'<select data-campo="formato" aria-label="Formato">'+a.formati.map(function(f){ return '<option value="'+f+'"'+(f===r.formato?' selected':'')+'>'+f+' fori</option>'; }).join('')+'</select>':'<span class="meta">'+etichettaFormato(a,r.formato)+'</span>')+
-        '<button class="x" data-elimina aria-label="Rimuovi riga">✕</button></div>'+
-        '<div class="controlli"><label class="campo-prezzo'+(x.da==='manuale'?' modificato':'')+'">Prezzo €<input class="pz" data-campo="prezzo" inputmode="decimal" value="'+(x.prezzo==null?'':String(x.prezzo).replace('.',','))+'" aria-label="Prezzo unitario di '+esc(a.nome)+'"></label>'+
-        '<span class="meta">'+NOMI_FONTE[x.da]+'</span>'+(x.da==='manuale'?'<button class="link" data-ripristina>Ripristina</button>':'')+'</div>'+
-        '<div class="controlli"><button class="mini-btn dono" data-om="aggiungi">+ 1 '+uno+' omaggio</button><button class="mini-btn" data-om="converti"'+(r.qta?'':' disabled')+'>Converti 1 in omaggio</button></div>'+
-        '<div class="controlli"><button class="mini-btn" data-ripeti aria-expanded="'+(ripetiAperto===r.codice+'|'+r.sett)+'">⧉ Ripeti in altre settimane</button></div>'+
-        (ripetiAperto===r.codice+'|'+r.sett?'<div class="controlli ripeti"><span class="meta">Tocca le settimane in cui copiare questa riga (quantità, omaggi, formato e prezzo):</span>'+SETTIMANE.filter(function(s){ return s.key!==r.sett; }).map(function(s){ var c=state.righe[r.codice+'|'+s.key]; return '<button class="sett-copia" data-copia="'+s.key+'"'+(c?' disabled title="Già nell’ordine"':'')+'>'+(c?'✓ ':'')+s.key+'<small>'+esc(s.mese)+'</small></button>'; }).join('')+'</div>':'')+
-        (x.om?'<div class="controlli omaggio"><b>Omaggio: '+conta(x.om,uno,a.accessorio?'pezzi':'contenitori')+(a.accessorio?'':' · '+intero(x.pianteOm)+' piante')+'</b><button class="mini-btn" data-om="paga">Riporta 1 a pagamento</button><button class="mini-btn" data-om="togli">Togli 1</button></div>':'')+
-        '</div>';
-    });
-    h+='</div>';
-  });
-  var t=totali(l);
-  h+='<div class="totali"><span>'+conta(t.n,'riga','righe')+' · '+conta(t.cont,'contenitore','contenitori')+' · '+intero(t.piante)+' piante'+(t.pezzi?' · '+conta(t.pezzi,'vasetto','vasetti'):'')+'</span><span class="grande">'+euro(t.valore)+'</span>'+(riassuntoOmaggi(t)?'<span class="dono-tot">Di cui in omaggio: '+riassuntoOmaggi(t)+'</span>':'')+'<small>Esclusi brevetti, supplementi, trasporto e IVA.'+(t.nd?' Alcuni articoli non hanno ancora un prezzo.':'')+'</small></div>';
-  h+='<div class="campi">'+
+  h+='<nav class="salti" aria-label="Settimane dell’ordine">';
+  gruppi.forEach(function(arr,sett){ var t=totali(arr); h+='<button data-vai="sett-'+sett.replace('/','-')+'"'+(futura(sett)?'':' class="passata"')+'><b>'+esc(sett)+'</b><span>'+(t.piante?intero(t.piante)+' piante':conta(t.pezzi,'vasetto','vasetti'))+'</span><em>'+euro(t.valore)+'</em></button>'; });
+  h+='</nav>';
+  gruppi.forEach(function(arr,sett){ h+=settimanaCarrello(arr,sett); });
+  h+='<h4 class="c-titolo">Dati per la consegna</h4><div class="campi">'+
     '<label class="tutto">Destinatario (se diverso)<input data-c="destinatario" value="'+esc(c.destinatario||'')+'"></label>'+
     '<label>Persona di riferimento<input data-c="referente" value="'+esc(c.referente||'')+'"></label>'+
     '<label>Cellulare per la consegna<input data-c="telefono" type="tel" value="'+esc(c.telefono||'')+'"></label>'+
     '<label class="tutto">Note<textarea id="note" rows="2" placeholder="Consegna, omaggi, richieste…">'+esc(state.note)+'</textarea></label>'+
-    '</div>';
+    '</div></div>';
   corpo.innerHTML=h; corpo.scrollTop=sx;
-  piede.innerHTML='<button class="btn primario" data-az="riepilogo">Rivedi il riepilogo e invia →</button><button class="btn rosso" data-az="svuota">Svuota</button>';
+  var t=totali(l);
+  piede.innerHTML='<div class="carrello-piede"><div class="p-tot"><span class="grande">'+euro(t.valore)+'</span><span>'+conta(gruppi.size,'settimana','settimane')+' · '+quantiTesto(t)+'</span>'+(riassuntoOmaggi(t)?'<span class="dono-tot">Di cui in omaggio: '+riassuntoOmaggi(t)+'</span>':'')+'<small>Esclusi brevetti, supplementi, trasporto e IVA.'+(t.nd?' Alcuni articoli non hanno ancora un prezzo.':'')+'</small></div>'+
+    '<div class="p-bottoni"><button class="btn chiaro" data-chiudi>‹ Torna al catalogo</button><button class="btn rosso" data-az="svuota">Svuota ordine</button><button class="btn primario" data-az="riepilogo">Procedi con l’ordine →</button></div></div>';
+}
+/* azioni su un'intera settimana o su una serie */
+function settimanaIntera(da,a,sposta){
+  var fatte=0, saltate=0;
+  righe().filter(function(r){ return r.sett===da; }).forEach(function(r){
+    var k=r.codice+'|'+a, gia=state.righe[k];
+    if(gia && (!sposta || gia.formato!==r.formato)){ saltate++; return; }   /* mai sovrascrivere né sommare formati diversi */
+    if(!sposta) state.righe[k]=Object.assign({},r,{sett:a});
+    else { delete state.righe[r.codice+'|'+da]; if(gia){ gia.qta+=r.qta; gia.omaggio=(gia.omaggio||0)+(r.omaggio||0); } else { r.sett=a; state.righe[k]=r; } }
+    fatte++;
+  });
+  salva(); barra(); settimane(); ordine();
+  toast(conta(fatte,'riga','righe')+(sposta?(fatte===1?' spostata':' spostate'):(fatte===1?' copiata':' copiate'))+' nella '+a+(saltate?' · '+saltate+' già presenti, lasciate come sono':''));
+}
+function prezzoSerie(blocco){
+  var sett=blocco.closest('[data-settimana]').dataset.settimana, v=$('[data-prezzo-serie]',blocco).value.replace(/[€\s]/g,'');
+  if(!/^(\d+([.,]\d*)?|[.,]\d+)$/.test(v)){ toast('Scrivi il prezzo, per esempio 0,25'); return; }
+  var n=0; righe().forEach(function(r){ var a=PER_CODICE[r.codice]; if(r.sett===sett && !a.accessorio && a.categoria===blocco.dataset.cat && a.serie===blocco.dataset.serie){ r.prezzoManuale=num(v); n++; } });
+  salva(); barra(); ordine(); toast('Prezzo applicato a '+conta(n,'riga','righe')+' della settimana '+sett);
 }
 function copiaRiga(k, sett){
   var r=state.righe[k]; if(!r || state.righe[r.codice+'|'+sett]) return;
@@ -500,13 +544,16 @@ function eventi(){
     var az=e.target.closest('[data-az]');
     if(az){ azione(az.dataset.az); return; }
     var ri=e.target.closest('[data-riapri]'); if(ri){ riapri(+ri.dataset.riapri); return; }
-    var sp=e.target.closest('[data-sposta]');
-    if(sp){ righe().filter(function(r){ return r.sett===sp.dataset.sposta; }).forEach(function(r){
-        var k=r.codice+'|'+state.settimana, gia=state.righe[k];
-        if(gia && gia.formato!==r.formato) return;        /* formati diversi: non sommare */
-        delete state.righe[r.codice+'|'+r.sett];
-        if(gia){ gia.qta+=r.qta; gia.omaggio=(gia.omaggio||0)+(r.omaggio||0); } else { r.sett=state.settimana; state.righe[k]=r; }
-      }); salva(); barra(); settimane(); ordine(); return; }
+    var vai=e.target.closest('[data-vai]');
+    if(vai){ document.getElementById(vai.dataset.vai).scrollIntoView({behavior:'smooth',block:'start'}); return; }
+    var w=e.target.closest('[data-w]');
+    if(w){
+      var blocco=w.closest('[data-settimana]'), sett=blocco.dataset.settimana, az=w.dataset.w;
+      if(az==='serie') prezzoSerie(w.closest('.g-serie'));
+      else if(az==='aggiungi'){ state.settimana=sett; salva(); settimane(); $('#dlgOrdine').close(); window.scrollTo({top:0}); toast('Stai aggiungendo alla settimana '+sett); }
+      else settimanaIntera(sett,$('[data-dest]',blocco).value,az==='sposta');
+      return;
+    }
     var riga=e.target.closest('.riga'); if(!riga) return;
     var r=state.righe[riga.dataset.k]; if(!r) return;
     var d=e.target.closest('[data-d]'), om=e.target.closest('[data-om]');
@@ -526,6 +573,7 @@ function eventi(){
     else if(c==='prezzo'){ var v=e.target.value.replace(/[€\s]/g,''); if(v==='') delete r.prezzoManuale; else if(/^(\d+([.,]\d*)?|[.,]\d+)$/.test(v)) r.prezzoManuale=num(v); else toast('Prezzo non valido: scrivi per esempio 0,25'); salva(); barra(); }
     ordine();
   });
+  $('#dlgOrdine').addEventListener('keydown',function(e){ if(e.key==='Enter' && e.target.matches('[data-prezzo-serie]')){ e.preventDefault(); prezzoSerie(e.target.closest('.g-serie')); } });
   $('#dlgOrdine').addEventListener('input',function(e){
     var c=e.target.dataset.c;
     if(c) state.cliente[c]=e.target.value; else if(e.target.id==='note') state.note=e.target.value; else return;
