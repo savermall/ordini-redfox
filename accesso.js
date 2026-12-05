@@ -1,7 +1,7 @@
 /* Accesso agenti: decifra nel browser clienti e prezzi del solo agente che entra, poi avvia la pagina */
 (function(){
 'use strict';
-var AVVIA=document.currentScript.dataset.avvia, CHIAVE='redfox_accesso', C=window.AGENTI_CIFRATI||{agenti:[]}, enc=new TextEncoder();
+var AVVIA=document.currentScript.dataset.avvia, CHIAVE='redfox_accesso', C={agenti:[]}, enc=new TextEncoder();
 function da64(s){ return Uint8Array.from(atob(s),function(c){ return c.charCodeAt(0); }); }
 function in64(b){ return btoa(String.fromCharCode.apply(null,new Uint8Array(b))); }
 function esa(b){ return Array.from(new Uint8Array(b),function(x){ return (x<16?'0':'')+x.toString(16); }).join(''); }
@@ -53,7 +53,16 @@ function modulo(){
     }).catch(function(){ err.textContent='Utente o password non corretti.'; b.disabled=false; b.textContent='Entra'; });
   });
 }
-var s=null; try{ s=JSON.parse(sessionStorage.getItem(CHIAVE)||localStorage.getItem(CHIAVE)||'null'); }catch(e){}
-var v=s&&voce(s.id);
-if(v) decifra(v,da64(s.k)).then(avvia,modulo); else modulo();
+/* I dati cifrati vanno sempre ricontrollati sul server: con una copia vecchia in memoria
+   il browser rifiuterebbe la password appena cambiata. Senza rete si usa la copia salvata. */
+function scarica(cache){
+  return fetch('agenti.js',{cache:cache}).then(function(r){ if(!r.ok) throw new Error(r.status); return r.text(); })
+    .then(function(t){ return JSON.parse(t.slice(t.indexOf('=',t.indexOf('window.AGENTI_CIFRATI'))+1, t.lastIndexOf(';'))); });
+}
+scarica('no-cache').catch(function(){ return scarica('force-cache'); }).then(function(d){
+  C=d;
+  var s=null; try{ s=JSON.parse(sessionStorage.getItem(CHIAVE)||localStorage.getItem(CHIAVE)||'null'); }catch(e){}
+  var v=s&&voce(s.id);
+  if(v) decifra(v,da64(s.k)).then(avvia,modulo); else modulo();
+}).catch(function(){ modulo(); document.querySelector('.accesso .errore').textContent='Non riesco a collegarmi: controlla la rete e ricarica la pagina.'; });
 })();
