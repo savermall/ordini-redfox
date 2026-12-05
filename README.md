@@ -8,7 +8,7 @@ Sito statico. Pagine: `index.html` (Portale Agenti), `primavera.html` (ordine pr
 | `formati.js` | piante per contenitore, generato dal modulo d'ordine (`strumenti/genera_formati.py`) |
 | `modifiche.js` | prezzi di listino, disponibilità e foto esportati dal pannello |
 | `listino.js` | listino 2026-27, fascia intermedia, per formato (`strumenti/genera_listino.py`) |
-| `agenti.js` | clienti e prezzi 2025-26 di ogni agente, cifrati con la sua password (`strumenti/crea_accessi.mjs`); il portale aggiunge il +4% (`AUMENTO_PCT` in `app.js`) |
+| `agenti.js` | clienti e prezzi 2025-26 di ogni agente, cifrati con la sua password (`strumenti/crea_accessi.mjs`); sono i prezzi dell'anno precedente, usati senza ricarichi |
 | `accesso.js` | schermata di accesso; decifra nel browser i dati del solo agente che entra |
 | `clienti.html` | "I miei clienti" |
 

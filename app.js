@@ -45,13 +45,12 @@ function salva(){ try{ localStorage.setItem(LS,JSON.stringify(state)); }catch(e)
 
 /* ---------- prezzi e totali ---------- */
 /* Chi ha già ordinato la pianta mantiene il suo prezzo; altrimenti vale il listino 2026-27 (dipende dal formato). */
-/* I prezzi cliente vengono dalla stagione 2025-26: il listino 2026-27 richiede almeno il 4% in più. */
-var AUMENTO_PCT=4;
-function aumentato(p){ return Math.ceil(p*(100+AUMENTO_PCT)*100-1e-6)/10000; }
-var NOMI_FONTE={cliente:'prezzo cliente +'+AUMENTO_PCT+'%', manuale:'modificato', listino:'listino', nd:'da definire'};
+/* Il prezzo di partenza del cliente è quello della statistica 2025-26, senza ricarichi. */
+var NOMI_FONTE={cliente:'', manuale:'modificato', listino:'listino', nd:'da definire'};
+var FONTE_EXCEL={cliente:'anno precedente', manuale:'modificato', listino:'listino', nd:'da definire'};
 function prezzoBase(a,formato){
   var c=state.cliente.codice;
-  if(riservato && c && riservato.prezzi[c] && riservato.prezzi[c][a.codice]!=null) return {v:aumentato(riservato.prezzi[c][a.codice]), da:'cliente'};
+  if(riservato && c && riservato.prezzi[c] && riservato.prezzi[c][a.codice]!=null) return {v:riservato.prezzi[c][a.codice], da:'cliente'};
   if(a.prezzoListino!=null) return {v:a.prezzoListino, da:'listino'};
   if(a.accessorio) return a.costo!=null?{v:a.costo, da:'listino'}:{v:null, da:'nd'};
   var l=(window.LISTINO||{})[a.codice];
@@ -165,7 +164,7 @@ function prezzoHtml(a,formato){
   var r=state.righe[a.codice+'|'+state.settimana], c=r?calcola(r):null, b=prezzoBase(a,formato);
   var v=c?c.prezzo:b.v, da=c?c.da:b.da;
   if(v==null) return 'Prezzo da definire';
-  return '<b>'+unit(v)+'</b> / '+(a.accessorio?'pezzo':'pianta')+(da==='cliente'||da==='manuale'?'<span class="riservato">'+NOMI_FONTE[da]+'</span>':'<span class="fonte">listino</span>');
+  return '<b>'+unit(v)+'</b> / '+(a.accessorio?'pezzo':'pianta')+(da==='manuale'?'<span class="riservato">'+NOMI_FONTE[da]+'</span>':da==='listino'?'<span class="fonte">listino</span>':'');
 }
 function scheda(a){
   var r=state.righe[a.codice+'|'+state.settimana], f=r?r.formato:a.formati[0], no=a.esaurito;
@@ -386,7 +385,7 @@ function pronti(){ return !!(window.XLSX && window.jspdf && window.jspdf.jsPDF &
 function nomeFile(){ return 'Ordine_RedFox_'+(piano(state.cliente.nome||'cliente').replace(/[^a-z0-9]+/g,'_'))+'_'+new Date().toLocaleDateString('sv-SE'); }
 function tabella(lista){
   var rows=[['SETT','CODICE','VARIETÀ','SERIE','CATEGORIA','FORMATO','Q.TÀ A PAGAMENTO','Q.TÀ OMAGGIO','PIANTE/PEZZI TOTALI','DI CUI OMAGGIO','€ UNITARIO','VALORE €','FONTE PREZZO']];
-  lista.forEach(function(r){ var x=calcola(r); rows.push([r.sett,r.codice,x.a.nome,x.a.serie,x.a.categoria,x.a.accessorio?'pz':r.formato,r.qta,x.om,x.piante||x.pezzi,x.pianteOm||x.pezziOm,x.prezzo==null?'da definire':x.prezzo,Number(x.valore.toFixed(2)),NOMI_FONTE[x.da]]); });
+  lista.forEach(function(r){ var x=calcola(r); rows.push([r.sett,r.codice,x.a.nome,x.a.serie,x.a.categoria,x.a.accessorio?'pz':r.formato,r.qta,x.om,x.piante||x.pezzi,x.pianteOm||x.pezziOm,x.prezzo==null?'da definire':x.prezzo,Number(x.valore.toFixed(2)),FONTE_EXCEL[x.da]]); });
   return rows;
 }
 function intestazione(){
