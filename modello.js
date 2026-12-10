@@ -8,9 +8,17 @@ function testoXml(s){ return String(s).replace(/&lt;/g,'<').replace(/&gt;/g,'>')
 function colNum(c){ var n=0; for(var i=0;i<c.length;i++) n=n*26+c.charCodeAt(i)-64; return n; }
 function lettere(n){ var s=''; while(n){ s=String.fromCharCode(65+(n-1)%26)+s; n=Math.floor((n-1)/26); } return s; }
 function parti(ref){ var m=ref.match(/^([A-Z]+)(\d+)$/); return {c:m[1], n:colNum(m[1]), r:+m[2]}; }
-function prezzo3(v){ var s=v.toFixed(4).replace(/0$/,''); return s.replace('.',','); }
-function per1000(v){ return String(Math.round(v*1e5)/100).replace('.',','); }
-
+/* prezzo a pianta come lo scrive l'agente: 0,25 - 0,23 - 0,085 */
+function eur(v){ return v.toFixed(4).replace(/(\.\d\d\d*?)0+$/,'$1').replace('.',','); }
+/* "84 f. € 0,25 - 104 f. € 0,23"; se lo stesso formato ha prezzi diversi, accanto a ognuno c'è la serie */
+function testoPrezzi(righe){
+  var per={};
+  righe.forEach(function(r){ var f=per[r.formato]=per[r.formato]||{}; var p=eur(r.prezzo); f[p]=f[p]||[]; if(r.serie && f[p].indexOf(r.serie)<0) f[p].push(r.serie); });
+  return Object.keys(per).sort(function(a,b){ return a-b; }).map(function(f){
+    var prezzi=Object.keys(per[f]);
+    return f+' f. '+prezzi.map(function(p){ return '€ '+p+(prezzi.length>1?' ('+per[f][p].join(', ')+')':''); }).join(' / ');
+  }).join(' - ');
+}
 var CELLA=/<c r="([A-Z]+\d+)"([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
 function leggiCondivise(s){
   return (s.match(/<si>[\s\S]*?<\/si>|<si\/>/g)||[]).map(function(si){
@@ -81,7 +89,7 @@ function struttura(celle){
 }
 
 function compila(JSZip, dati, ordine){
-  var zip, ss, wb, wbRels, tipi, stili, fogli=[], capo={}, chiari={}, fontQta=null;
+  var zip, ss, wb, wbRels, tipi, stili, fogli=[], chiari={}, fontQta=null;
   function leggi(p){ var f=zip.file(p); return f?f.async('string'):Promise.resolve(null); }
   return JSZip.loadAsync(dati).then(function(z){
     zip=z;
@@ -222,7 +230,6 @@ function compila(JSZip, dati, ordine){
         if(v.sez){ var k=v.sez.formati.indexOf(+v.r.formato); if(k>=0) croci.push({riga:v.sez.riga, colonna:b.n, casella:k}); }
       });
       Object.keys(segni).forEach(function(ref){ x=scrivi(x,ref,[{t:'X', stile:'<b/><sz val="12"/><rFont val="Arial"/>'}]); });
-      var perRiga={};
       lista.forEach(function(v){
         var r=v.r, col=b.sett[v.i]; if(!col) return;
         var previsto=v.sez?v.sez.formati.indexOf(+r.formato)>=0:!!v.alto;
@@ -230,17 +237,8 @@ function compila(JSZip, dati, ordine){
         var q=r.om?(r.qta?r.qta+'+'+r.om+' om.':r.om+(r.om===1?' omaggio':' omaggi')):r.qta;
         if(misto) q=q+' x'+r.formato;
         x=scrivi(x,col.c+v.riga,q,chiaro(col.c+v.riga,x,typeof q!=='number'));
-        (perRiga[v.riga]=perRiga[v.riga]||[]).push(r);
         totali.set(b,(totali.get(b)||0)+r.qta+r.om);
-        if(r.qta){ var p=prezziBlocco.get(b)||[]; if(p.indexOf(r.prezzo)<0) p.push(r.prezzo); prezziBlocco.set(b,p); }
-      });
-      /* il prezzo a pianta sotto il nome della varietà */
-      Object.keys(perRiga).forEach(function(riga){
-        var d=descrizione(f,b,+riga); if(!d) return;
-        var p=perRiga[riga].filter(function(r){ return r.qta&&r.prezzo!=null; }).map(function(r){ return prezzo3(r.prezzo); });
-        p=p.filter(function(v,i){ return p.indexOf(v)===i; });
-        if(p.length) x=scrivi(x,d.ref,[{t:d.grezzo.replace(/\s+/g,' ').trim(), stile:'<b/><sz val="9"/><rFont val="Arial"/>'},{t:'\n€ '+p.join(' / '), stile:'<b/><sz val="9"/><color rgb="FFC00000"/><rFont val="Arial"/>'}],aCapo(d.ref,x));
-        x=unisci(f,b,d,x);
+        if(r.qta && r.prezzo!=null){ var p=prezziBlocco.get(b)||[]; p.push(r); prezziBlocco.set(b,p); }
       });
     });
     Object.keys(vasi).forEach(function(codice){
@@ -257,49 +255,44 @@ function compila(JSZip, dati, ordine){
           var t=scelti.reduce(function(n,b){ return n+(totali.get(b)||0); },0);
           if(t) x=scrivi(x,c.ref,'Quantità Totale: '+t);
         } else {
-          var p=[]; scelti.forEach(function(b){ (prezziBlocco.get(b)||[]).forEach(function(v){ if(p.indexOf(v)<0) p.push(v); }); });
-          if(p.length===1 && p[0]!=null) x=scrivi(x,c.ref,c.grezzo.replace(/(Prezzo per 1\.?000:)\s*/,'$1 € '+per1000(p[0])+' '));
+          /* i prezzi si scrivono nelle caselle accanto a "Prezzo per 1000", come fa l'agente */
+          var righe=[]; scelti.forEach(function(b){ righe=righe.concat(prezziBlocco.get(b)||[]); });
+          var qui=s.blocchi.filter(function(b){ return c.n>=b.n && c.n<b.fine; })[0];
+          if(righe.length && qui && qui.sett.length){
+            var ref=qui.sett[0].c+c.r;
+            x=scrivi(x,ref,testoPrezzi(righe),chiaro(ref,x,'p'));
+            x=unisciSettimane(qui,c.r,x);
+          }
         }
       });
     });
     return x;
   }
-  /* stesso stile della cella, ma con il testo a capo (così il prezzo non rimpicciolisce il nome) */
-  function aCapo(ref,x){
-    var s=+(x.match(new RegExp('<c r="'+ref+'"[^>]*? s="(\\d+)"'))||[])[1]||0;
-    if(capo[s]!=null) return capo[s];
-    var blocco=stili.match(/<cellXfs count="(\d+)">([\s\S]*?)<\/cellXfs>/), xf=blocco[2].match(/<xf\b[^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g);
-    var testa=xf[s].match(/^<xf\b[^>]*?(?=\/?>)/)[0].replace(/ applyAlignment="[^"]*"/,''), oriz=(xf[s].match(/horizontal="(\w+)"/)||[])[1];
-    var nuovo=testa+' applyAlignment="1"><alignment'+(oriz?' horizontal="'+oriz+'"':'')+' vertical="center" wrapText="1"/></xf>';
-    var n=+blocco[1];
-    stili=stili.replace(blocco[0],function(){ return '<cellXfs count="'+(n+1)+'">'+blocco[2]+nuovo+'</cellXfs>'; });
-    return capo[s]=n;
-  }
-  /* se la descrizione non occupa già tutte le colonne fino alle settimane, le unisce (sono vuote) */
-  function unisci(f,b,d,x){
-    var fine=b.sett[0]?b.sett[0].n-1:d.n;
-    var occupata=f.celle.some(function(c){ return c.r===d.r && c.n>d.n && c.n<=fine && c.t; });
+  /* unisce le tre caselle delle settimane di una riga, se non lo sono già */
+  function unisciSettimane(b,riga,x){
+    var da=b.sett[0], a=b.sett[b.sett.length-1];
     var unita=(x.match(/<mergeCell ref="[A-Z]+\d+:[A-Z]+\d+"\/>/g)||[]).some(function(m){
       var p=m.match(/ref="([A-Z]+)(\d+):([A-Z]+)(\d+)"/);
-      return +p[2]<=d.r && +p[4]>=d.r && colNum(p[1])<=fine && colNum(p[3])>=d.n;
+      return +p[2]<=riga && +p[4]>=riga && colNum(p[1])<=a.n && colNum(p[3])>=da.n;
     });
-    if(fine<=d.n || occupata || unita) return x;
-    return x.replace(/<mergeCells count="(\d+)">/,function(m,n){ return '<mergeCells count="'+(+n+1)+'"><mergeCell ref="'+d.ref+':'+lettere(fine)+d.r+'"/>'; });
+    if(unita || da===a) return x;
+    return x.replace(/<mergeCells count="(\d+)">/,function(m,n){ return '<mergeCells count="'+(+n+1)+'"><mergeCell ref="'+da.c+riga+':'+a.c+riga+'"/>'; });
   }
   /* quantità tutte uguali e ben leggibili (nel modello alcune caselle hanno caratteri piccoli o rossi):
      si tengono bordi e sfondo della cella e si cambia solo il carattere */
-  function chiaro(ref,x,lungo){
+  function chiaro(ref,x,tipo){
+    var k=tipo==='p'?2:tipo?1:0;   /* 0 numero, 1 testo, 2 riga dei prezzi */
     var s=+(x.match(new RegExp('<c r="'+ref+'"[^>]*? s="(\\d+)"'))||[])[1]||0;
-    var chiave=s+(lungo?'t':'n');
+    var chiave=s+'|'+k;
     if(chiari[chiave]!=null) return chiari[chiave];
     if(fontQta==null){
       var f=stili.match(/<fonts count="(\d+)"[^>]*>/); fontQta=+f[1];
-      stili=stili.replace(f[0],f[0].replace('count="'+f[1]+'"','count="'+(fontQta+2)+'"'));
-      stili=stili.replace('</fonts>',[16,11].map(function(n){ return '<font><b/><sz val="'+n+'"/><color rgb="FF000000"/><name val="Arial"/><family val="2"/></font>'; }).join('')+'</fonts>');
+      stili=stili.replace(f[0],f[0].replace('count="'+f[1]+'"','count="'+(fontQta+3)+'"'));
+      stili=stili.replace('</fonts>',[16,13,16].map(function(n){ return '<font><b/><sz val="'+n+'"/><color rgb="FF000000"/><name val="Arial"/><family val="2"/></font>'; }).join('')+'</fonts>');
     }
     var blocco=stili.match(/<cellXfs count="(\d+)">([\s\S]*?)<\/cellXfs>/), xf=blocco[2].match(/<xf\b[^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g);
-    var testa=xf[s].match(/^<xf\b[^>]*?(?=\/?>)/)[0].replace(/ apply(Alignment|Font)="[^"]*"/g,'').replace(/ fontId="\d+"/,' fontId="'+(fontQta+(lungo?1:0))+'"');
-    var nuovo=testa+' applyFont="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>';
+    var testa=xf[s].match(/^<xf\b[^>]*?(?=\/?>)/)[0].replace(/ apply(Alignment|Font)="[^"]*"/g,'').replace(/ fontId="\d+"/,' fontId="'+(fontQta+k)+'"');
+    var nuovo=testa+' applyFont="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>';
     var n=+blocco[1];
     stili=stili.replace(blocco[0],function(){ return '<cellXfs count="'+(n+1)+'">'+blocco[2]+nuovo+'</cellXfs>'; });
     return chiari[chiave]=n;
