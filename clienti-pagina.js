@@ -25,12 +25,18 @@ function disegna(){
   var l=D.clienti.filter(function(c){ return !q||piano(c.nome+' '+c.codice).indexOf(q)>=0; }).sort(function(a,b){ return a.nome.localeCompare(b.nome,'it'); });
   $('quanti').textContent=conta(l.length,'cliente','clienti');
   $('elenco').innerHTML=l.map(function(c){
-    var r=piante(c.codice), inviati=storico.filter(function(o){ return o.cliente.codice===c.codice; }).length;
-    return '<article class="c-scheda"><div class="c-testa"><div><b>'+esc(c.nome)+'</b><small>Cod. '+esc(c.codice)+(inviati?' · '+conta(inviati,'ordine inviato','ordini inviati'):'')+'</small></div>'+
+    var r=piante(c.codice), fatti=storico.filter(function(o){ return o.cliente.codice===c.codice; }).length;
+    return '<article class="c-scheda"><div class="c-testa"><div><b>'+esc(c.nome)+'</b><small>Cod. '+esc(c.codice)+'</small></div>'+
       (inCorso===c.codice?'<a class="btn primario" href="primavera.html?apri=ordine">Riprendi ordine</a>':'<a class="btn scuro" href="primavera.html?cliente='+encodeURIComponent(c.codice)+'">Ordina</a>')+'</div>'+
       anagrafica(c)+
+      '<a class="btn chiaro" href="primavera.html?ordini='+encodeURIComponent(c.codice)+'">Tutti i suoi ordini'+(fatti?' ('+fatti+')':'')+'</a>'+
       (r.length?'<details><summary>'+conta(r.length,'pianta ordinata','piante ordinate')+' nel 2025-26</summary><table><thead><tr><th>Codice</th><th>Varietà</th><th>Prezzo 2025-26</th></tr></thead><tbody>'+r.join('')+'</tbody></table></details>':'<span class="meta">Nessuno storico prezzi: vale il listino.</span>')+'</article>';
   }).join('')||'<div class="vuoto">Nessun cliente trovato.</div>';
 }
 $('filtro').addEventListener('input',disegna); disegna();
+OrdiniRedFox.sincronizza(window.AGENTE.id, function(){ return storico; }, function(l){
+  storico=l;
+  try{ var s=JSON.parse(localStorage.getItem(window.LS_ORDINE)||'null')||{}; s.storico=l; if(!s.righe) s.righe={}; if(!s.cliente) s.cliente={codice:'',nome:''}; localStorage.setItem(window.LS_ORDINE,JSON.stringify(s)); }catch(e){}
+  disegna();
+});
 })();

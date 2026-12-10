@@ -36,41 +36,46 @@ function modulo(messaggio){
   });
 }
 
+/* una sola scelta: invia (e l'ordine si conclude) oppure annulla; il resto è in "Vedi l'email" */
 function anteprima(){
   info=null;
-  corpo.innerHTML='<div class="invio"><p>Mi collego al tuo account…</p></div>';
+  corpo.innerHTML='<div class="invio"><p>Mi collego alla posta…</p></div>';
   chiama({azione:'info'}).then(function(r){
     if(!r.ok) return modulo(r.errore);
     info=r;
-    corpo.innerHTML='<div class="invio"><dl>'+
+    corpo.innerHTML='<div class="invio"><div class="invio-cliente"><b>'+esc(o.cliente)+'</b><span>'+esc(o.riassunto)+'</span></div>'+
+      '<div class="invio-stato"></div>'+
+      '<div class="invio-bottoni"><button class="btn primario" type="button" data-i="invia">Invia all’azienda</button><button class="btn chiaro" type="button" data-i="annulla">Annulla</button></div>'+
+      '<details class="invio-email"><summary>Vedi l’email</summary><dl>'+
       '<div><dt>A</dt><dd>'+r.destinatari.map(esc).join('<br>')+'</dd></div>'+
       '<div><dt><label for="invioOggetto">Oggetto</label></dt><dd><input class="campo" id="invioOggetto" value="'+esc(o.oggetto)+'"></dd></div>'+
       '<div><dt>Testo</dt><dd class="invio-testo">'+esc(r.testo)+'</dd></div>'+
-      '<div><dt>Allegato</dt><dd><b>'+esc(o.nomeFile)+'</b><br><small>'+esc(o.riassunto)+'</small><br><button class="link" type="button" data-i="scarica">Aprilo per controllarlo</button></dd></div>'+
-      '</dl><div class="invio-stato"></div>'+
-      '<div class="invio-bottoni"><button class="btn primario" type="button" data-i="invia">Invia all’azienda</button><button class="btn chiaro" type="button" data-i="prova">Prova: solo a '+esc(r.prova)+'</button></div>'+
-      '<button class="link" type="button" data-i="collegamento">Cambia collegamento</button></div>';
-  },function(){ modulo('Non riesco a raggiungere lo script: controlla la connessione e l’indirizzo.'); });
+      '<div><dt>Allegato</dt><dd><b>'+esc(o.nomeFile)+'</b><br><button class="link" type="button" data-i="scarica">Aprilo per controllarlo</button></dd></div>'+
+      '</dl><button class="btn chiaro" type="button" data-i="prova">Prova: solo a '+esc(r.prova)+'</button>'+
+      '<button class="link" type="button" data-i="collegamento">Cambia collegamento</button></details></div>';
+  },function(){ modulo('Non riesco a collegarmi alla posta: controlla la connessione.'); });
 }
 
 function spedisci(prova){
-  var oggetto=corpo.querySelector('#invioOggetto').value.trim();
-  if(!oggetto) return avviso('Scrivi l’oggetto.',true);
-  if(!prova && !confirm('Inviare “'+oggetto+'” a:\n'+info.destinatari.join('\n')+'?')) return;
-  var bottoni=corpo.querySelectorAll('.invio-bottoni button');
+  var oggetto=corpo.querySelector('#invioOggetto').value.trim()||o.oggetto;
+  var bottoni=corpo.querySelectorAll('.invio-bottoni button,[data-i="prova"]');
   function blocca(si){ Array.prototype.forEach.call(bottoni,function(b){ b.disabled=si; }); }
-  blocca(true); avviso('Invio in corso…');
+  blocca(true); avviso('Invio in corso, aspetta…');
   var partita=false;
   Promise.all([o.excel(),impronta(o.firma+'|'+oggetto)]).then(function(x){
     partita=true;
     return chiama({azione:'invia',prova:prova,oggetto:oggetto,nomeFile:o.nomeFile,excel:base64(x[0]),id:x[1]});
   }).then(function(r){
-    if(!r.ok){ blocca(false); return avviso(esc(r.errore),true); }
-    if(prova){ blocca(false); return avviso('Prova inviata a '+esc(info.prova)+'. Controlla che sia arrivata e apri l’allegato.'); }
-    avviso((r.giaInviata?'<b>Questo ordine era già stato inviato:</b> non l’ho rimandato.':'<b>Inviata all’azienda.</b> La trovi in “Posta inviata”.')+'<br><button class="btn scuro" type="button" data-i="concludi">✓ Concludi ordine</button>');
+    if(!r.ok){ blocca(false); return avviso(esc(r.errore)+'<br>L’ordine <b>non</b> è stato inviato.',true); }
+    if(prova){ blocca(false); return avviso('Prova inviata a '+esc(info.prova)+'. L’ordine resta aperto.'); }
+    /* partita: l'ordine si conclude da solo */
+    o.concludi();
+    corpo.innerHTML='<div class="invio invio-fatto"><span aria-hidden="true">✓</span><b>'+(r.giaInviata?'Ordine già inviato':'Ordine inviato')+'</b><p>'+
+      (r.giaInviata?'Era già partito prima: non l’ho rimandato.':'È partito all’azienda. Lo trovi in “Inviati” e in “Posta inviata”.')+
+      '</p><button class="btn primario" type="button" data-i="annulla">Fatto</button></div>';
   }).catch(function(e){
     console.warn(e); blocca(false);
-    avviso(partita?'Non ho ricevuto risposta. <b>Prima di riprovare controlla “Posta inviata”</b>: potrebbe essere partita.':'Non riesco a preparare il file Excel: controlla la connessione.',true);
+    avviso(partita?'Non ho ricevuto risposta. <b>Prima di riprovare controlla “Posta inviata”</b>: potrebbe essere partita. L’ordine resta aperto.':'Non riesco a preparare il file Excel: controlla la connessione.',true);
   });
 }
 
@@ -83,12 +88,18 @@ function crea(){
     else if(a==='prova') spedisci(true);
     else if(a==='collegamento') modulo();
     else if(a==='scarica') o.scarica();
-    else if(a==='concludi'){ dlg.close(); o.concludi(); }
+    else if(a==='annulla') dlg.close();
   });
 }
 
-/* opzioni: agente, oggetto, nomeFile, riassunto, firma, excel() -> Promise<Uint8Array>, scarica(), concludi() */
-window.InvioRedFox={apri:function(opzioni){
+/* opzioni: agente, cliente, oggetto, nomeFile, riassunto, firma, excel() -> Promise<Uint8Array>, scarica(), concludi() */
+window.InvioRedFox={
+  collegato:function(agente){ try{ return !!JSON.parse(localStorage.getItem('redfox_invio_'+agente)||'null'); }catch(e){ return false; } },
+  chiama:function(agente,dati){
+    var c=JSON.parse(localStorage.getItem('redfox_invio_'+agente)); dati.codice=c.codice;
+    return fetch(c.url,{method:'POST',body:JSON.stringify(dati)}).then(function(r){ return r.json(); });
+  },
+  apri:function(opzioni){
   if(!dlg) crea();
   o=opzioni; if(!dlg.open) dlg.showModal();
   if(collegamento()) anteprima(); else modulo();

@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=54">
+<link rel="stylesheet" href="style.css?v=55">
 </head>
 <body>
 
@@ -28,6 +28,7 @@
     <button class="chip-cliente" id="btnCliente">
       <span class="etichetta">Cliente</span><span id="nomeCliente">Scegli…</span>
     </button>
+    <button class="chip-ordini" id="btnOrdiniCliente" hidden>Ordini del cliente</button>
   </div>
   <div class="settimane-box">
     <div class="settimane-in">
@@ -93,13 +94,15 @@
   <div class="finestra-testa"><button class="btn chiaro" data-chiudi>‹ Carrello</button><h2>Riepilogo ordine</h2><button class="x" data-chiudi aria-label="Chiudi">✕</button></div>
   <div class="finestra-corpo" id="riepilogoCorpo"></div>
   <div class="finestra-piede">
-    <button class="btn primario" data-az="azienda">✉ Invia all’azienda</button>
-    <button class="btn chiaro" data-az="invia">Copia a me (PDF + Excel)</button>
-    <button class="btn chiaro" data-az="pdf">Scarica PDF</button>
-    <button class="btn chiaro" data-az="excel">Excel (modulo Red Fox)</button>
-    <button class="btn chiaro" data-az="stampa">Stampa</button>
-    <button class="btn chiaro" data-az="whatsapp">WhatsApp</button>
-    <button class="btn scuro" data-az="concludi">✓ Concludi ordine</button>
+    <button class="btn primario" data-az="azienda">✓ Concludi e invia ordine</button>
+    <details class="altre"><summary>Altre opzioni</summary><div>
+      <button class="btn chiaro" data-az="pdf">Scarica PDF</button>
+      <button class="btn chiaro" data-az="excel">Excel</button>
+      <button class="btn chiaro" data-az="stampa">Stampa</button>
+      <button class="btn chiaro" data-az="whatsapp">WhatsApp</button>
+      <button class="btn chiaro" data-az="invia">Copia a me per email</button>
+      <button class="btn chiaro" data-az="concludi">Concludi senza inviare</button>
+    </div></details>
   </div>
 </dialog>
 
@@ -108,19 +111,25 @@
   <div class="finestra-corpo" id="invioCorpo"></div>
 </dialog>
 
+<dialog id="dlgCliOrdini" class="finestra">
+  <div class="finestra-testa"><h2 id="cliOrdiniTitolo">Ordini</h2><button class="x" data-chiudi aria-label="Chiudi">✕</button></div>
+  <div class="finestra-corpo" id="cliOrdiniCorpo"></div>
+</dialog>
+
 <dialog id="dlgFoto" class="lente"><button class="x" data-chiudi aria-label="Chiudi">✕</button><img id="fotoGrande" alt=""><p id="fotoDida"></p></dialog>
 
 <div id="toast" role="status"></div>
 <div id="stampa"></div>
 
-<script src="data.js?v=54" defer></script>
-<script src="formati.js?v=54" defer></script>
-<script src="modifiche.js?v=54" defer></script>
-<script src="listino.js?v=54" defer></script>
-<script src="catalogo.js?v=54" defer></script>
-<script src="commissione.js?v=54" defer></script>
-<script src="modello.js?v=54" defer></script>
-<script src="invio.js?v=54" defer></script>
-<script src="accesso.js?v=54" data-avvia="app.js?v=54" defer></script>
+<script src="data.js?v=55" defer></script>
+<script src="formati.js?v=55" defer></script>
+<script src="modifiche.js?v=55" defer></script>
+<script src="listino.js?v=55" defer></script>
+<script src="catalogo.js?v=55" defer></script>
+<script src="commissione.js?v=55" defer></script>
+<script src="modello.js?v=55" defer></script>
+<script src="invio.js?v=55" defer></script>
+<script src="ordini.js?v=55" defer></script>
+<script src="accesso.js?v=55" data-avvia="app.js?v=55" defer></script>
 </body>
 </html>
