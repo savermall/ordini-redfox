@@ -229,7 +229,7 @@ function scegliCliente(codice,nome){
   if(nome!==state.cliente.nome || codice!==state.cliente.codice){
     var n=0; righe().forEach(function(r){ if(r.prezzoManuale!=null){ delete r.prezzoManuale; n++; } });
     var prima=state.cliente.nome, om=righe().some(function(r){ return r.omaggio; });
-    state.cliente={codice:codice,nome:nome,destinatario:'',referente:'',telefono:''};
+    state.cliente={codice:codice,nome:nome,destinatario:'',referente:'',telefono:''}; state.mancanti=[];
     var avvisi=[]; if(n) avvisi.push('i prezzi modificati a mano sono stati azzerati'); if(prima&&om) avvisi.push('controlla gli omaggi');
     if(avvisi.length) toast('Cliente cambiato: '+avvisi.join(', '));
   }
@@ -279,7 +279,7 @@ function settimanaCarrello(arr,sett){
       (g.acc?'':'<span class="g-prezzo"><label>Prezzo per serie € <input data-prezzo-serie inputmode="decimal" placeholder="'+(uguale&&prezzos(prezzi[0])||'vari')+'" aria-label="Prezzo unico per la serie '+esc(g.serie||g.cat)+'"></label><button class="mini-btn" data-w="serie">Applica</button></span>')+
       '</div>'+g.righe.map(rigaCarrello).join('');
   });
-  return h+'</section>';
+  return h+mancantiHtml(sett)+'</section>';
 }
 function prezzos(v){ return v==null?'':String(v).replace('.',','); }
 function ordine(){
@@ -293,8 +293,9 @@ function ordine(){
   }
   var l=righe(), c=state.cliente;
   var h='<div class="carrello-in"><div class="cliente-ordine"><div><span class="etichetta">Cliente</span><b>'+esc(c.nome||'Non ancora scelto')+'</b>'+(c.codice?'<small>Cod. '+esc(c.codice)+'</small>':'')+'</div><button class="btn chiaro" data-az="cliente">'+(c.nome?'Cambia':'Scegli')+'</button></div><div id="stato"></div>';
-  if(!l.length){ corpo.innerHTML=h+'<div class="vuoto">L’ordine è vuoto.<br>Scegli la settimana e aggiungi i contenitori dal catalogo.<br><br><button class="btn primario" data-chiudi>Vai al catalogo</button>'+(c.nome?' <button class="btn chiaro" data-az="vecchi">Duplica un ordine vecchio</button>':'')+'</div></div>'; piede.innerHTML=''; return; }
-  var gruppi=new Map(); l.forEach(function(r){ if(!gruppi.has(r.sett)) gruppi.set(r.sett,[]); gruppi.get(r.sett).push(r); });
+  if(!l.length && !(state.mancanti||[]).length){ corpo.innerHTML=h+'<div class="vuoto">L’ordine è vuoto.<br>Scegli la settimana e aggiungi i contenitori dal catalogo.<br><br><button class="btn primario" data-chiudi>Vai al catalogo</button>'+(c.nome?' <button class="btn chiaro" data-az="vecchi">Duplica un ordine vecchio</button>':'')+'</div></div>'; piede.innerHTML=''; return; }
+  var per={}; l.forEach(function(r){ (per[r.sett]=per[r.sett]||[]).push(r); }); (state.mancanti||[]).forEach(function(m){ per[m.sett]=per[m.sett]||[]; });
+  var gruppi=new Map(); Object.keys(per).sort(function(a,b){ return ordSett(a)-ordSett(b); }).forEach(function(k){ gruppi.set(k,per[k]); });
   h+='<nav class="salti" aria-label="Settimane dell’ordine">';
   gruppi.forEach(function(arr,sett){ var t=totali(arr); h+='<button data-vai="sett-'+sett.replace('/','-')+'"'+(futura(sett)?'':' class="passata"')+'><b>'+esc(sett)+'</b><span>'+(t.piante?intero(t.piante)+' piante':conta(t.pezzi,'vasetto','vasetti'))+'</span><em>'+euro(t.valore)+'</em></button>'; });
   h+='</nav>';
@@ -310,6 +311,38 @@ function ordine(){
   piede.innerHTML='<div class="carrello-piede"><div class="p-tot"><span class="grande">'+euro(t.valore)+'</span><span>'+conta(gruppi.size,'settimana','settimane')+' · '+quantiTesto(t)+'</span>'+(riassuntoOmaggi(t)?'<span class="dono-tot">Di cui in omaggio: '+riassuntoOmaggi(t)+'</span>':'')+'<small>Esclusi brevetti, supplementi, trasporto e IVA.'+(t.nd?' Alcuni articoli non hanno ancora un prezzo.':'')+'</small></div>'+
     '<div class="p-bottoni"><button class="btn chiaro" data-chiudi>‹ Torna al catalogo</button><button class="btn rosso" data-az="svuota">Svuota ordine</button><button class="btn primario" data-az="riepilogo">Procedi con l’ordine →</button></div></div>';
 }
+/* ---------- piante dell'anno scorso che non ci sono più ---------- */
+function mancantiHtml(sett){
+  var l=(state.mancanti||[]).filter(function(m){ return m.sett===sett; });
+  if(!l.length) return '';
+  var n=l.reduce(function(t,m){ return t+m.qta; },0);
+  return '<div class="mancanti"><p><b>Mancano '+conta(n,'contenitore','contenitori')+'</b> rispetto all’anno scorso</p>'+l.map(function(m){
+    return '<div class="manca" data-id="'+esc(m.id)+'"><div><s>'+esc(m.nome)+'</s><small>'+m.qta+(m.formato>1?' × '+m.formato+' fori':' pz')+' · non c’è più</small></div>'+
+      '<button class="btn primario" data-sostituisci>Sostituisci</button><button class="btn chiaro" data-ignora>Ignora</button></div>';
+  }).join('')+'</div>';
+}
+var daSostituire=null;
+/* prima le piante che somigliano per serie e colore */
+function parole(s){ var ab={eleg:'elegance',sweet:'sweetunie',gaill:'gaillardia'}; return piano(s).split(/[^a-z0-9]+/).filter(function(w){ return w.length>2; }).map(function(w){ return ab[w]||w; }); }
+function listaSostituti(){
+  var q=parole($('#cercaSost').value), simili=parole(daSostituire.nome);
+  var l=CAT.articoli.filter(function(a){ if(a.accessorio||a.esaurito) return false; var t=piano(a.codice+' '+a.nome+' '+a.serie+' '+a.categoria); return piano($('#cercaSost').value).split(/\s+/).every(function(p){ return t.indexOf(p)>=0; }); })
+    .map(function(a){ var se=parole(a.serie+' '+a.categoria), no=parole(a.nome); return {a:a, p:simili.reduce(function(t,w){ return t+(se.indexOf(w)>=0?3:no.indexOf(w)>=0?1:0); },0)}; })
+    .sort(function(x,y){ return y.p-x.p || x.a.nome.localeCompare(y.a.nome); }).slice(0,40);
+  $('#listaSost').innerHTML=l.map(function(x){ var a=x.a; return '<button data-scelta="'+a.codice+'">'+(a.foto?'<img loading="lazy" src="'+esc(a.foto)+'" alt="">':'<span class="mini"></span>')+'<span><b>'+esc(a.nome)+'</b><small>'+esc(a.serie||a.categoria)+' · '+a.codice+'</small></span></button>'; }).join('')||'<div class="vuoto">Nessuna pianta trovata.</div>';
+}
+function apriSostituto(id){
+  daSostituire=(state.mancanti||[]).filter(function(x){ return x.id===id; })[0]; if(!daSostituire) return;
+  $('#sostTitolo').textContent='Al posto di '+daSostituire.nome; $('#cercaSost').value=''; listaSostituti(); $('#dlgSost').showModal(); $('#listaSost').scrollTop=0;
+}
+function sostituisci(codice){
+  var m=daSostituire, a=PER_CODICE[codice]; if(!m||!a) return;
+  var k=codice+'|'+m.sett, r=state.righe[k], f=r?r.formato:(a.formati.indexOf(m.formato)>=0?m.formato:a.formati.slice().sort(function(x,y){ return Math.abs(x-m.formato)-Math.abs(y-m.formato); })[0]);
+  var q=Math.max(1,Math.round(m.qta*m.formato/f));
+  state.mancanti=state.mancanti.filter(function(x){ return x.id!==m.id; });
+  imposta(codice,m.sett,(r?r.qta:0)+q,f); $('#dlgSost').close(); ordine(); toast('Aggiunta '+a.nome+': '+q+' × '+f+' nella settimana '+m.sett);
+}
+
 /* azioni su un'intera settimana o su una serie */
 function settimanaIntera(da,a,sposta){
   var fatte=0, saltate=0;
@@ -320,6 +353,7 @@ function settimanaIntera(da,a,sposta){
     else { delete state.righe[r.codice+'|'+da]; if(gia){ gia.qta+=r.qta; gia.omaggio=(gia.omaggio||0)+(r.omaggio||0); } else { r.sett=a; state.righe[k]=r; } }
     fatte++;
   });
+  if(sposta) (state.mancanti||[]).forEach(function(m){ if(m.sett===da) m.sett=a; });
   salva(); barra(); settimane(); ordine();
   toast(conta(fatte,'riga','righe')+(sposta?(fatte===1?' spostata':' spostate'):(fatte===1?' copiata':' copiate'))+' nella '+a+(saltate?' · '+saltate+' già presenti, lasciate come sono':''));
 }
@@ -450,7 +484,7 @@ var modelloBase=null, compilato=null;
 function caricaModello(){
   if(!modelloBase) modelloBase=Promise.all([
     carica('jszip@3.10.1/dist/jszip.min.js'),
-    fetch('modello-commissione.xlsx?v=59').then(function(r){ if(!r.ok) throw new Error('modello '+r.status); return r.arrayBuffer(); })
+    fetch('modello-commissione.xlsx?v=60').then(function(r){ if(!r.ok) throw new Error('modello '+r.status); return r.arrayBuffer(); })
   ]).then(function(x){ return x[1]; }).catch(function(e){ modelloBase=null; throw e; });
   return modelloBase;
 }
@@ -569,7 +603,7 @@ function duplica(cliente,vecchie){
   var cambia=state.cliente.nome && (state.cliente.codice!==cliente.codice || state.cliente.nome!==cliente.nome);
   if(righe().length && cambia && !confirm('C’è un ordine in corso per '+state.cliente.nome+'. Sostituirlo con quello di '+cliente.nome+'?')) return;
   if(cambia || !state.cliente.nome){
-    if(cambia) state.righe={};
+    if(cambia){ state.righe={}; state.mancanti=[]; }
     state.cliente={codice:cliente.codice,nome:cliente.nome,destinatario:'',referente:'',telefono:''};
   }
   var prima=Object.assign({},state.righe), nuove={}, via={}, formati=[], spostate={}, gia=[];
@@ -577,7 +611,11 @@ function duplica(cliente,vecchie){
     var a=PER_CODICE[v.codice];
     if(!a || a.esaurito){
       /* una riga per pianta, anche se era in più settimane */
-      var chi=v.nome||(a&&a.nome)||v.codice, m=via[chi]=via[chi]||{n:0, sett:[]}; m.n+=v.qta+(v.omaggio||0); if(m.sett.indexOf(v.sett)<0) m.sett.push(v.sett); return;
+      var chi=v.nome||(a&&a.nome)||v.codice, m=via[chi]=via[chi]||{n:0, sett:[]}; m.n+=v.qta+(v.omaggio||0); if(m.sett.indexOf(v.sett)<0) m.sett.push(v.sett);
+      var s=settimanaNuova(v.sett), id=chi+'|'+s+'|'+v.formato;
+      state.mancanti=(state.mancanti||[]).filter(function(x){ return x.id!==id; });
+      state.mancanti.push({id:id, nome:chi, sett:s, formato:v.formato, qta:v.qta+(v.omaggio||0)});
+      return;
     }
     var sett=settimanaNuova(v.sett), formato=v.formato, qta=v.qta, omaggio=v.omaggio||0;
     if(a.accessorio) formato=1;
@@ -603,7 +641,7 @@ function duplica(cliente,vecchie){
 function esitoDuplica(quante, mancano, formati, spostate, gia){
   function blocco(titolo,l,classe){ return l.length?'<div class="avviso'+(classe||'')+'"><b>'+titolo+'</b><ul>'+l.map(function(x){ return '<li>'+esc(x)+'</li>'; }).join('')+'</ul></div>':''; }
   $('#duplicaCorpo').innerHTML='<p class="dup-fatto">'+(quante?'✓ '+conta(quante,'riga aggiunta','righe aggiunte')+' all’ordine':'Non è stata aggiunta nessuna riga')+'</p>'+
-    blocco('Attenzione: queste non ci sono più nel catalogo ('+mancano.length+')',mancano,' err')+
+    blocco('Queste non ci sono più ('+mancano.length+'): le trovi sbarrate nell’ordine, nella loro settimana, con il tasto “Sostituisci”',mancano,' err')+
     blocco('Formato cambiato',formati)+blocco('Settimane spostate (quella di prima non è disponibile)',spostate)+blocco('Già nell’ordine, lasciate come sono',gia)+
     '<button class="btn primario" data-vai-ordine>Vai all’ordine</button>';
   $('#dlgDuplica').showModal();
@@ -618,7 +656,7 @@ function inviaAzienda(){
   var t=totali(), dati=datiModello();
   delete dati.intestazione.data;
   InvioRedFox.apri({agente:AG.id, oggetto:'Ordine '+nomeBreve(state.cliente.nome), nomeFile:nomeFile()+'.xlsx',
-    cliente:state.cliente.nome, riassunto:quantiTesto(t)+' · '+euro(t.valore), firma:JSON.stringify(dati),
+    cliente:state.cliente.nome, riassunto:quantiTesto(t)+' · '+euro(t.valore)+((state.mancanti||[]).length?' · attenzione: '+conta(state.mancanti.length,'pianta','piante')+' dell’anno scorso non sostituite':''), firma:JSON.stringify(dati),
     excel:compilaModulo, scarica:excel, concludi:function(){ archivia(true); }});
 }
 function archivia(inviato){
@@ -628,7 +666,7 @@ function archivia(inviato){
   var nuovo=impronta(state.storico[0]);
   var primo=state.storico[0]; primo.id=nuovo; primo.inviato=inviato===true?Date.now():null; primo.daSalvare=true; primo.nuovo=true;
   state.storico=state.storico.filter(function(o,i){ if(!i) return true; if((o.id||impronta(o))!==nuovo) return true; if(o.inviato && !primo.inviato) primo.inviato=o.inviato; return false; }).slice(0,500);
-  state.righe={}; state.note=''; state.cliente={codice:'',nome:'',destinatario:'',referente:'',telefono:''};
+  state.righe={}; state.mancanti=[]; state.note=''; state.cliente={codice:'',nome:'',destinatario:'',referente:'',telefono:''};
   salva(); testataCliente(); barra(); settimane(); prodotti(); $('#dlgRiepilogo').close(); tab='storico'; ordine(); toast('Ordine concluso: lo trovi in “Inviati”');
   aggiornaInviati();
   /* il riepilogo è chiuso: resta l’elenco degli inviati sotto la conferma */
@@ -636,7 +674,7 @@ function archivia(inviato){
 function riapri(o){
   if(!o) return;
   if(righe().length && !confirm('L’ordine in corso verrà sostituito. Continuare?')) return;
-  state.cliente=Object.assign({},o.cliente); state.note=o.note||''; state.righe={};
+  state.cliente=Object.assign({},o.cliente); state.note=o.note||''; state.righe={}; state.mancanti=[];
   o.righe.forEach(function(r){ if(PER_CODICE[r.codice]) state.righe[r.codice+'|'+r.sett]=Object.assign({},r); });
   salva(); testataCliente(); barra(); settimane(); prodotti(); tab='ordine'; ordine();
 }
@@ -676,6 +714,8 @@ function eventi(){
   $('#listaClienti').addEventListener('click',function(e){ var b=e.target.closest('[data-nome]'); if(!b) return; scegliCliente(b.dataset.codice,b.dataset.nome); $('#dlgCliente').close(); if($('#dlgOrdine').open) ordine(); if($('#dlgRiepilogo').open) apriRiepilogo(); });
   $('#btnOrdine').addEventListener('click',function(){ apriOrdine('ordine'); });
   $('#tabOrdine').addEventListener('click',function(){ tab='ordine'; ordine(); });
+  $('#cercaSost').addEventListener('input',listaSostituti);
+  $('#listaSost').addEventListener('click',function(e){ var b=e.target.closest('[data-scelta]'); if(b) sostituisci(b.dataset.scelta); });
   $('#dlgDuplica').addEventListener('click',function(e){ if(e.target.closest('[data-vai-ordine]')){ $('#dlgDuplica').close(); apriOrdine('ordine'); } });
   $('#tabStorico').addEventListener('click',function(){ tab='storico'; ordine(); aggiornaInviati(); });
   $('#btnOrdiniCliente').addEventListener('click',function(){ apriOrdiniCliente(state.cliente); });
@@ -707,7 +747,7 @@ function eventi(){
     else if(az==='pdf') scaricaPDF();
     else if(az==='excel') excel();
     else if(az==='stampa') stampa();
-    else if(az==='svuota' && confirm('Svuotare tutto l’ordine?')){ state.righe={}; salva(); barra(); settimane(); ordine(); }
+    else if(az==='svuota' && confirm('Svuotare tutto l’ordine?')){ state.mancanti=[]; state.righe={}; salva(); barra(); settimane(); ordine(); }
   }
   $('#dlgRiepilogo').addEventListener('click',function(e){ var b=e.target.closest('[data-az]'); if(b) azione(b.dataset.az); });
   $('#dlgOrdine').addEventListener('click',function(e){
@@ -723,6 +763,13 @@ function eventi(){
       if(az==='serie') prezzoSerie(w.closest('.g-serie'));
       else if(az==='aggiungi'){ state.settimana=sett; salva(); settimane(); $('#dlgOrdine').close(); window.scrollTo({top:0}); toast('Stai aggiungendo alla settimana '+sett); }
       else settimanaIntera(sett,$('[data-dest]',blocco).value,az==='sposta');
+      return;
+    }
+    var manca=e.target.closest('.manca');
+    if(manca){
+      var id=manca.dataset.id;
+      if(e.target.closest('[data-sostituisci]')) apriSostituto(id);
+      else if(e.target.closest('[data-ignora]')){ state.mancanti=state.mancanti.filter(function(x){ return x.id!==id; }); salva(); ordine(); }
       return;
     }
     var riga=e.target.closest('.riga'); if(!riga) return;
