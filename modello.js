@@ -21,7 +21,7 @@ function leggiCondivise(s){
 function leggiCelle(foglio,ss){
   var out=[], m; CELLA.lastIndex=0;
   while((m=CELLA.exec(foglio))){
-    var attr=m[2], dentro=m[3]||'', v=(dentro.match(/<v>([\s\S]*?)<\/v>/)||[])[1], t='';
+    var attr=m[2], dentro=m[3]||'', v=(dentro.match(/<v(?: [^>]*)?>([\s\S]*?)<\/v>/)||[])[1], t='';
     if(v!=null) t=/t="s"/.test(attr)?ss[+v]:testoXml(v);
     var p=parti(m[1]);
     out.push({ref:m[1], c:p.c, n:p.n, r:p.r, t:String(t||'').trim(), grezzo:String(t||'')});
@@ -81,7 +81,7 @@ function struttura(celle){
 }
 
 function compila(JSZip, dati, ordine){
-  var zip, ss, wb, wbRels, tipi, stili, fogli=[], capo={};
+  var zip, ss, wb, wbRels, tipi, stili, fogli=[], capo={}, chiari={}, fontQta=null;
   function leggi(p){ var f=zip.file(p); return f?f.async('string'):Promise.resolve(null); }
   return JSZip.loadAsync(dati).then(function(z){
     zip=z;
@@ -229,7 +229,7 @@ function compila(JSZip, dati, ordine){
         var misto=Object.keys(gruppi[v.gruppo]).length>1 || (r.scelta && !previsto);
         var q=r.om?(r.qta?r.qta+'+'+r.om+' om.':r.om+(r.om===1?' omaggio':' omaggi')):r.qta;
         if(misto) q=q+' x'+r.formato;
-        x=scrivi(x,col.c+v.riga,q);
+        x=scrivi(x,col.c+v.riga,q,chiaro(col.c+v.riga,x,typeof q!=='number'));
         (perRiga[v.riga]=perRiga[v.riga]||[]).push(r);
         totali.set(b,(totali.get(b)||0)+r.qta+r.om);
         if(r.qta){ var p=prezziBlocco.get(b)||[]; if(p.indexOf(r.prezzo)<0) p.push(r.prezzo); prezziBlocco.set(b,p); }
@@ -285,6 +285,24 @@ function compila(JSZip, dati, ordine){
     });
     if(fine<=d.n || occupata || unita) return x;
     return x.replace(/<mergeCells count="(\d+)">/,function(m,n){ return '<mergeCells count="'+(+n+1)+'"><mergeCell ref="'+d.ref+':'+lettere(fine)+d.r+'"/>'; });
+  }
+  /* quantità tutte uguali e ben leggibili (nel modello alcune caselle hanno caratteri piccoli o rossi):
+     si tengono bordi e sfondo della cella e si cambia solo il carattere */
+  function chiaro(ref,x,lungo){
+    var s=+(x.match(new RegExp('<c r="'+ref+'"[^>]*? s="(\\d+)"'))||[])[1]||0;
+    var chiave=s+(lungo?'t':'n');
+    if(chiari[chiave]!=null) return chiari[chiave];
+    if(fontQta==null){
+      var f=stili.match(/<fonts count="(\d+)"[^>]*>/); fontQta=+f[1];
+      stili=stili.replace(f[0],f[0].replace('count="'+f[1]+'"','count="'+(fontQta+2)+'"'));
+      stili=stili.replace('</fonts>',[16,11].map(function(n){ return '<font><b/><sz val="'+n+'"/><color rgb="FF000000"/><name val="Arial"/><family val="2"/></font>'; }).join('')+'</fonts>');
+    }
+    var blocco=stili.match(/<cellXfs count="(\d+)">([\s\S]*?)<\/cellXfs>/), xf=blocco[2].match(/<xf\b[^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g);
+    var testa=xf[s].match(/^<xf\b[^>]*?(?=\/?>)/)[0].replace(/ apply(Alignment|Font)="[^"]*"/g,'').replace(/ fontId="\d+"/,' fontId="'+(fontQta+(lungo?1:0))+'"');
+    var nuovo=testa+' applyFont="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>';
+    var n=+blocco[1];
+    stili=stili.replace(blocco[0],function(){ return '<cellXfs count="'+(n+1)+'">'+blocco[2]+nuovo+'</cellXfs>'; });
+    return chiari[chiave]=n;
   }
   function descrizione(f,b,riga){
     return f.celle.filter(function(c){ return c.r===riga && c.n>b.n && c.n<b.fine && c.t; }).sort(function(a,z){ return a.n-z.n; })[0];
