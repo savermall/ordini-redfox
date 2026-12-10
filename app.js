@@ -484,7 +484,7 @@ var modelloBase=null, compilato=null;
 function caricaModello(){
   if(!modelloBase) modelloBase=Promise.all([
     carica('jszip@3.10.1/dist/jszip.min.js'),
-    fetch('modello-commissione.xlsx?v=60').then(function(r){ if(!r.ok) throw new Error('modello '+r.status); return r.arrayBuffer(); })
+    fetch('modello-commissione.xlsx?v=61').then(function(r){ if(!r.ok) throw new Error('modello '+r.status); return r.arrayBuffer(); })
   ]).then(function(x){ return x[1]; }).catch(function(e){ modelloBase=null; throw e; });
   return modelloBase;
 }

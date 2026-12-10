@@ -566,8 +566,6 @@ dialog[open]{display:flex;flex-direction:column}
   .carrello .finestra-piede .primario{flex:1 0 100%;order:-1;padding:12px;font-size:14px}
 }
 .carrello .finestra-piede .btn.chiaro{color:var(--testo)}
-.c-ana{display:grid;gap:3px;font-size:13px;overflow-wrap:anywhere}
-.c-ana small{display:inline-block;width:105px;font-size:11.5px;color:var(--tenue)}
 .st-azioni{display:flex;gap:8px;flex-shrink:0}
 .invio{display:flex;flex-direction:column;gap:12px;font-size:14px}
 .invio label{display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:12.5px}
