@@ -615,4 +615,6 @@ dialog[open]{display:flex;flex-direction:column}
 #duplicaCorpo .avviso{margin-bottom:10px}
 #duplicaCorpo ul{margin:6px 0 0;padding-left:18px;max-height:180px;overflow:auto}
 #duplicaCorpo .btn{width:100%;padding:14px}
-.testata-in .chip-ordini{justify-self:end;align-self:center;width:max-content;flex:0 0 auto}
+.cliente-col{display:flex;flex-direction:column;gap:6px;min-width:0}
+.cliente-col .chip-ordini{width:100%}
+@media (max-width:900px){.cliente-col{max-width:44vw}.cliente-col .chip-cliente{max-width:none}}
