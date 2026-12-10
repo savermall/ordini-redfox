@@ -1,7 +1,7 @@
 /* Preparazione del catalogo, condivisa da portale e pannello */
 (function(){
 'use strict';
-/* settimane di consegna (ISO), pari, dalla 48/26 in poi: solo quelle future */
+/* settimane di consegna (ISO), pari e dispari (Dümmen spedisce tutte), dalla 48/26 in poi: solo quelle future */
 function isoOggi(){
   var d=new Date(), u=new Date(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate()));
   u.setUTCDate(u.getUTCDate()+4-(u.getUTCDay()||7));
@@ -14,10 +14,10 @@ window.SETTIMANE_RF={lunedi:lunedi, futura:futura,
   ordine:function(k){ var p=k.split('/').map(Number); return p[1]*100+p[0]; },
   elenco:function(){
     var out=[], y=26, w=48;
-    for(var i=0;i<25;i++){
+    for(var i=0;i<50;i++){
       var k=(w<10?'0':'')+w+'/'+y;
-      out.push({key:k, w:w, y:y, consigliata:i<6, mese:lunedi(w,y).toLocaleDateString('it-IT',{day:'numeric',month:'short',timeZone:'UTC'})});
-      w+=2; if(w>52){ w-=52; y+=1; }
+      out.push({key:k, w:w, y:y, consigliata:i<12, mese:lunedi(w,y).toLocaleDateString('it-IT',{day:'numeric',month:'short',timeZone:'UTC'})});
+      w+=1; if(w>(y===26?53:52)){ w=1; y+=1; }   /* il 2026 ha 53 settimane */
     }
     return out.filter(function(s){ return futura(s.key); });
   }};

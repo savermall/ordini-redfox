@@ -609,3 +609,10 @@ dialog[open]{display:flex;flex-direction:column}
 .ordine-cliente .st-azioni .btn{flex:1}
 .stato-inviato{display:inline-block;margin-top:3px;font-size:11.5px;font-weight:600;color:var(--foglia)}
 .c-scheda>.btn{text-decoration:none;text-align:center}
+.oc-titolo{margin:4px 0 10px;font-size:13px;text-transform:uppercase;letter-spacing:.03em;color:var(--tenue)}
+.ordine-cliente.tutta{background:var(--fondo)}
+.dup-fatto{font-weight:700;font-size:16px;margin:0 0 10px}
+#duplicaCorpo .avviso{margin-bottom:10px}
+#duplicaCorpo ul{margin:6px 0 0;padding-left:18px;max-height:180px;overflow:auto}
+#duplicaCorpo .btn{width:100%;padding:14px}
+.testata-in .chip-ordini{justify-self:end;align-self:center;width:max-content;flex:0 0 auto}

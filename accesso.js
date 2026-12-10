@@ -21,7 +21,7 @@ function entra(utente,password){
 }
 function avvia(d){
   window.AGENTE={id:d.utente, nome:d.nome};
-  window.CLIENTI_DATI={clienti:d.clienti, prezzi:d.prezzi};
+  window.CLIENTI_DATI={clienti:d.clienti, prezzi:d.prezzi, precedenti:d.precedenti||{}};
   /* ogni agente ha il suo ordine in corso; quello salvato prima dell'area agenti resta a Mallamaci */
   window.LS_ORDINE='redfox_ordine_v2:'+d.utente;
   try{ var vecchio=localStorage.getItem('redfox_ordine_v2');

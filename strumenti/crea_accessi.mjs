@@ -2,7 +2,8 @@
 /* Genera agenti.js: per ogni agente, clienti e prezzi cifrati con la sua password.
    I file in chiaro restano FUORI dal repository (predefinito ~/Documenti/redfox-riservato/agenti):
      agenti.json   [{"utente":"mallamaci","nome":"Mallamaci"}]   password e salt vengono aggiunti se mancano
-     <utente>.json {"clienti":[{"codice","nome"}],"prezzi":{codiceCliente:{codiceArticolo:prezzo}}}
+     <utente>.json {"clienti":[{"codice","nome"}],"prezzi":{codiceCliente:{codiceArticolo:prezzo}},
+                   "precedenti":{codiceCliente:[[anno,settimana,codice,nome,formato,contenitori,prezzo]]}}
    Uso: node strumenti/crea_accessi.mjs [cartella]                                             */
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os';
 import {webcrypto as c} from 'node:crypto';
@@ -22,7 +23,7 @@ for(const a of agenti){
   const bit=await c.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:Buffer.from(a.salt,'base64'),iterations:GIRI},base,256);
   const k=await c.subtle.importKey('raw',bit,'AES-GCM',false,['encrypt']);
   const iv=c.getRandomValues(new Uint8Array(12));
-  const chiaro=enc.encode(JSON.stringify({utente:a.utente,nome:a.nome,clienti:dati.clienti,prezzi:dati.prezzi}));
+  const chiaro=enc.encode(JSON.stringify({utente:a.utente,nome:a.nome,clienti:dati.clienti,prezzi:dati.prezzi,precedenti:dati.precedenti||{}}));
   const id=Buffer.from(await c.subtle.digest('SHA-256',enc.encode(a.utente))).toString('hex');
   out.push({id,salt:a.salt,iv:b64(iv),dati:b64(await c.subtle.encrypt({name:'AES-GCM',iv},k,chiaro))});
   console.log(a.utente+': '+dati.clienti.length+' clienti');

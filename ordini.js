@@ -70,10 +70,38 @@ var AVVISI={
 function nota(esito){ return AVVISI[esito]?'<div class="avviso">'+AVVISI[esito]+'</div>':''; }
 function etichetta(o){ return o.inviato?'<span class="stato-inviato">✓ Inviato all’azienda</span>':''; }
 
+/* ---------- ordini della stagione scorsa (dalla statistica) ---------- */
+/* righe: [anno,settimana,codice,nome,formato,contenitori,prezzo] -> un ordine per settimana di consegna */
+function perSettimana(righe){
+  var m={};
+  (righe||[]).forEach(function(r){
+    var k=r[0]*100+r[1]; var o=m[k]=m[k]||{chiave:k, sett:(r[1]<10?'0':'')+r[1]+'/'+r[0], righe:[], cont:0, piante:0, valore:0};
+    o.righe.push({codice:r[2], nome:r[3], sett:o.sett, formato:r[4], qta:r[5], omaggio:0, prezzoPrima:r[6]});
+    o.cont+=r[5]; o.piante+=r[4]*r[5]; o.valore+=r[4]*r[5]*r[6];
+  });
+  return Object.keys(m).sort(function(a,b){ return b-a; }).map(function(k){ return m[k]; });
+}
+function stagione(righe,nome){
+  var l=perSettimana(righe);
+  if(!l.length) return '';
+  var tot=l.reduce(function(t,o){ t.cont+=o.cont; t.piante+=o.piante; t.valore+=o.valore; return t; },{cont:0,piante:0,valore:0});
+  return '<h3 class="oc-titolo">Stagione scorsa 2025-26</h3>'+
+    '<article class="ordine-cliente tutta"><div><b>Tutta la stagione</b><small>'+conta(l.length,'consegna','consegne')+' · '+conta(tot.cont,'contenitore','contenitori')+' · '+tot.piante.toLocaleString('it-IT')+' piante · '+euro(tot.valore)+'</small></div>'+
+    '<div class="st-azioni"><button class="btn chiaro" data-duplica="tutta">Duplica tutta la stagione</button></div></article>'+
+    l.map(function(o){
+      return '<article class="ordine-cliente"><div><b>Settimana '+esc(o.sett)+'</b><small>'+conta(o.cont,'contenitore','contenitori')+' · '+o.piante.toLocaleString('it-IT')+' piante · '+euro(o.valore)+'</small></div>'+
+        '<details><summary>Vedi le piante</summary><ul>'+o.righe.map(function(r){
+          var n=r.codice&&nome(r.codice)!==r.codice?nome(r.codice):r.nome;
+          return '<li><span>'+esc(n)+' <small>'+(r.codice?esc(r.codice)+' · ':'')+r.formato+' fori · '+r.prezzoPrima.toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:3})+' €</small></span><b>'+r.qta+'</b></li>';
+        }).join('')+'</ul></details>'+
+        '<div class="st-azioni"><button class="btn primario" data-duplica="'+o.chiave+'">Duplica ordine</button></div></article>';
+    }).join('');
+}
+
 /* elenco degli ordini di un cliente; nome(codice) dà il nome della pianta */
 function elenco(lista,nome){
-  if(!lista.length) return '<div class="vuoto">Nessun ordine per questo cliente.</div>';
-  return lista.map(function(o){
+  if(!lista.length) return '';
+  return '<h3 class="oc-titolo">Ordini fatti dal portale</h3>'+lista.map(function(o){
     var per={}; o.righe.forEach(function(r){ (per[r.sett]=per[r.sett]||[]).push(r); });
     var piante=Object.keys(per).sort(function(a,b){ var x=a.split('/'), y=b.split('/'); return (x[1]-y[1])||(x[0]-y[0]); }).map(function(s){
       return '<h4>Settimana '+esc(s)+'</h4><ul>'+per[s].map(function(r){
@@ -84,10 +112,10 @@ function elenco(lista,nome){
     return '<article class="ordine-cliente" data-id="'+esc(o.id||impronta(o))+'"><div><b>'+new Date(o.data).toLocaleDateString('it-IT',{day:'numeric',month:'long',year:'numeric'})+'</b>'+
       '<small>'+conta(o.tot.cont,'contenitore','contenitori')+' · '+(o.tot.piante||0).toLocaleString('it-IT')+' piante · '+euro(o.tot.valore)+'</small>'+etichetta(o)+'</div>'+
       '<details><summary>Vedi le piante</summary>'+piante+'</details>'+
-      '<div class="st-azioni"><button class="btn chiaro" data-rifai>Rifai questo ordine</button><button class="btn rosso" data-via>Elimina</button></div></article>';
+      '<div class="st-azioni"><button class="btn primario" data-rifai>Duplica ordine</button><button class="btn rosso" data-via>Elimina</button></div></article>';
   }).join('');
 }
 
-window.OrdiniRedFox={impronta:impronta, stessoCliente:stessoCliente, sincronizza:sincronizza, elenco:elenco, nota:nota, etichetta:etichetta,
+window.OrdiniRedFox={impronta:impronta, stessoCliente:stessoCliente, sincronizza:sincronizza, elenco:elenco, stagione:stagione, perSettimana:perSettimana, nota:nota, etichetta:etichetta,
   elimina:function(agente,id){ var l=daEliminare(agente); if(l.indexOf(id)<0) l.push(id); segnaDaEliminare(agente,l); }};
 })();

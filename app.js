@@ -6,7 +6,8 @@ var AG=window.AGENTE; /* impostato da accesso.js */
 var LS=window.LS_ORDINE, LS_VECCHIO=AG.id==='mallamaci'?'redfox_ordine_v1':'';
 var CAT=window.preparaCatalogo(); CAT.agente=AG.nome.toUpperCase();
 var PER_CODICE={}; CAT.articoli.forEach(function(a){ PER_CODICE[a.codice]=a; });
-var riservato=window.CLIENTI_DATI||{clienti:[],prezzi:{}};   /* clienti e prezzi concordati */
+var riservato=window.CLIENTI_DATI||{clienti:[],prezzi:{}};
+var precedenti=riservato.precedenti||{};   /* clienti e prezzi concordati */
 
 /* ---------- utilità ---------- */
 function $(s,r){ return (r||document).querySelector(s); }
@@ -292,7 +293,7 @@ function ordine(){
   }
   var l=righe(), c=state.cliente;
   var h='<div class="carrello-in"><div class="cliente-ordine"><div><span class="etichetta">Cliente</span><b>'+esc(c.nome||'Non ancora scelto')+'</b>'+(c.codice?'<small>Cod. '+esc(c.codice)+'</small>':'')+'</div><button class="btn chiaro" data-az="cliente">'+(c.nome?'Cambia':'Scegli')+'</button></div><div id="stato"></div>';
-  if(!l.length){ corpo.innerHTML=h+'<div class="vuoto">L’ordine è vuoto.<br>Scegli la settimana e aggiungi i contenitori dal catalogo.<br><br><button class="btn primario" data-chiudi>Vai al catalogo</button></div></div>'; piede.innerHTML=''; return; }
+  if(!l.length){ corpo.innerHTML=h+'<div class="vuoto">L’ordine è vuoto.<br>Scegli la settimana e aggiungi i contenitori dal catalogo.<br><br><button class="btn primario" data-chiudi>Vai al catalogo</button>'+(c.nome?' <button class="btn chiaro" data-az="vecchi">Duplica un ordine vecchio</button>':'')+'</div></div>'; piede.innerHTML=''; return; }
   var gruppi=new Map(); l.forEach(function(r){ if(!gruppi.has(r.sett)) gruppi.set(r.sett,[]); gruppi.get(r.sett).push(r); });
   h+='<nav class="salti" aria-label="Settimane dell’ordine">';
   gruppi.forEach(function(arr,sett){ var t=totali(arr); h+='<button data-vai="sett-'+sett.replace('/','-')+'"'+(futura(sett)?'':' class="passata"')+'><b>'+esc(sett)+'</b><span>'+(t.piante?intero(t.piante)+' piante':conta(t.pezzi,'vasetto','vasetti'))+'</span><em>'+euro(t.valore)+'</em></button>'; });
@@ -449,7 +450,7 @@ var modelloBase=null, compilato=null;
 function caricaModello(){
   if(!modelloBase) modelloBase=Promise.all([
     carica('jszip@3.10.1/dist/jszip.min.js'),
-    fetch('modello-commissione.xlsx?v=55').then(function(r){ if(!r.ok) throw new Error('modello '+r.status); return r.arrayBuffer(); })
+    fetch('modello-commissione.xlsx?v=57').then(function(r){ if(!r.ok) throw new Error('modello '+r.status); return r.arrayBuffer(); })
   ]).then(function(x){ return x[1]; }).catch(function(e){ modelloBase=null; throw e; });
   return modelloBase;
 }
@@ -546,7 +547,66 @@ var clienteOrdini=null, esitoSync='';
 function disegnaOrdiniCliente(){
   var l=state.storico.filter(function(o){ return OrdiniRedFox.stessoCliente(o,clienteOrdini); });
   $('#cliOrdiniTitolo').textContent='Ordini di '+clienteOrdini.nome;
-  $('#cliOrdiniCorpo').innerHTML=OrdiniRedFox.nota(esitoSync)+OrdiniRedFox.elenco(l,function(c){ return PER_CODICE[c]?PER_CODICE[c].nome:c; });
+  var nome=function(c){ return PER_CODICE[c]?PER_CODICE[c].nome:c; };
+  var h=OrdiniRedFox.elenco(l,nome)+OrdiniRedFox.stagione(precedenti[clienteOrdini.codice],nome);
+  $('#cliOrdiniCorpo').innerHTML=OrdiniRedFox.nota(esitoSync)+(h||'<div class="vuoto">Nessun ordine per questo cliente.</div>');
+}
+/* ---------- duplica un ordine vecchio nell'ordine in corso ---------- */
+/* stessa settimana della stagione nuova; solo se non è ancora passata */
+function settimanaNuova(k){
+  var p=k.split('/').map(Number), w=p[0], y=p[1], oggi=new Date();
+  var libera=function(w,y){ var key=(w<10?'0':'')+w+'/'+y; return SETTIMANE.some(function(s){ return s.key===key; })?key:null; };
+  /* il primo anno in cui quella settimana deve ancora arrivare */
+  while(!futura((w<10?'0':'')+w+'/'+y)){
+    if(oggi-lunedi(w,y)<35*864e5) return SETTIMANE[0].key;   /* è questa o appena passata: la prima disponibile */
+    y+=1;
+  }
+  return libera(w,y)||SETTIMANE[0].key;
+}
+function aggiornaSettimane(){ settimane(); }
+function duplica(cliente,vecchie){
+  if(!SETTIMANE.length) return;
+  var cambia=state.cliente.nome && (state.cliente.codice!==cliente.codice || state.cliente.nome!==cliente.nome);
+  if(righe().length && cambia && !confirm('C’è un ordine in corso per '+state.cliente.nome+'. Sostituirlo con quello di '+cliente.nome+'?')) return;
+  if(cambia || !state.cliente.nome){
+    if(cambia) state.righe={};
+    state.cliente={codice:cliente.codice,nome:cliente.nome,destinatario:'',referente:'',telefono:''};
+  }
+  var prima=Object.assign({},state.righe), nuove={}, via={}, formati=[], spostate={}, gia=[];
+  vecchie.forEach(function(v){
+    var a=PER_CODICE[v.codice];
+    if(!a || a.esaurito){
+      /* una riga per pianta, anche se era in più settimane */
+      var chi=v.nome||(a&&a.nome)||v.codice, m=via[chi]=via[chi]||{n:0, sett:[]}; m.n+=v.qta+(v.omaggio||0); if(m.sett.indexOf(v.sett)<0) m.sett.push(v.sett); return;
+    }
+    var sett=settimanaNuova(v.sett), formato=v.formato, qta=v.qta, omaggio=v.omaggio||0;
+    if(a.accessorio) formato=1;
+    else if(a.formati.indexOf(formato)<0){
+      var nuovo=a.formati.slice().sort(function(x,y){ return Math.abs(x-v.formato)-Math.abs(y-v.formato); })[0];
+      qta=v.qta?Math.max(1,Math.round(v.qta*v.formato/nuovo)):0; if(omaggio) omaggio=Math.max(1,Math.round(omaggio*v.formato/nuovo));
+      formati.push(a.nome+': era '+v.qta+' x '+v.formato+' fori, ora '+qta+' x '+nuovo); formato=nuovo;
+    }
+    var da=v.sett.split('/')[0], verso=sett.split('/')[0];
+    if(+da!==+verso) spostate[v.sett+' → '+sett]=true;
+    var k=a.codice+'|'+sett;
+    if(prima[k]){ gia.push(a.nome+' (settimana '+sett+')'); return; }
+    if(nuove[k]){ var n=nuove[k]; var piante=qta*formato; n.qta+=n.formato===formato?qta:Math.round(piante/n.formato); n.omaggio=(n.omaggio||0)+omaggio; return; }
+    nuove[k]={codice:a.codice, sett:sett, qta:qta, formato:formato};
+    if(omaggio) nuove[k].omaggio=omaggio;
+    if(v.prezzoManuale!=null) nuove[k].prezzoManuale=v.prezzoManuale;
+  });
+  var mancano=Object.keys(via).sort().map(function(chi){ var m=via[chi]; return chi+' — '+conta(m.n,'contenitore','contenitori')+' (settiman'+(m.sett.length>1?'e ':'a ')+m.sett.sort(function(a,b){ return ordSett(a)-ordSett(b); }).join(', ')+')'; });
+  Object.assign(state.righe,nuove);
+  salva(); testataCliente(); barra(); aggiornaSettimane(); prodotti(); $('#dlgCliOrdini').close();
+  esitoDuplica(Object.keys(nuove).length, mancano, formati, Object.keys(spostate), gia);
+}
+function esitoDuplica(quante, mancano, formati, spostate, gia){
+  function blocco(titolo,l,classe){ return l.length?'<div class="avviso'+(classe||'')+'"><b>'+titolo+'</b><ul>'+l.map(function(x){ return '<li>'+esc(x)+'</li>'; }).join('')+'</ul></div>':''; }
+  $('#duplicaCorpo').innerHTML='<p class="dup-fatto">'+(quante?'✓ '+conta(quante,'riga aggiunta','righe aggiunte')+' all’ordine':'Non è stata aggiunta nessuna riga')+'</p>'+
+    blocco('Attenzione: queste non ci sono più nel catalogo ('+mancano.length+')',mancano,' err')+
+    blocco('Formato cambiato',formati)+blocco('Settimane spostate (quella di prima non è disponibile)',spostate)+blocco('Già nell’ordine, lasciate come sono',gia)+
+    '<button class="btn primario" data-vai-ordine>Vai all’ordine</button>';
+  $('#dlgDuplica').showModal();
 }
 function apriOrdiniCliente(cliente){
   clienteOrdini=cliente; esitoSync=''; disegnaOrdiniCliente();
@@ -616,12 +676,19 @@ function eventi(){
   $('#listaClienti').addEventListener('click',function(e){ var b=e.target.closest('[data-nome]'); if(!b) return; scegliCliente(b.dataset.codice,b.dataset.nome); $('#dlgCliente').close(); if($('#dlgOrdine').open) ordine(); if($('#dlgRiepilogo').open) apriRiepilogo(); });
   $('#btnOrdine').addEventListener('click',function(){ apriOrdine('ordine'); });
   $('#tabOrdine').addEventListener('click',function(){ tab='ordine'; ordine(); });
+  $('#dlgDuplica').addEventListener('click',function(e){ if(e.target.closest('[data-vai-ordine]')){ $('#dlgDuplica').close(); apriOrdine('ordine'); } });
   $('#tabStorico').addEventListener('click',function(){ tab='storico'; ordine(); aggiornaInviati(); });
   $('#btnOrdiniCliente').addEventListener('click',function(){ apriOrdiniCliente(state.cliente); });
   $('#dlgCliOrdini').addEventListener('click',function(e){
+    var dup=e.target.closest('[data-duplica]');
+    if(dup){
+      var tutte=OrdiniRedFox.perSettimana(precedenti[clienteOrdini.codice]), q=dup.dataset.duplica;
+      duplica(clienteOrdini,[].concat.apply([],tutte.filter(function(o){ return q==='tutta'||String(o.chiave)===q; }).map(function(o){ return o.righe; })));
+      return;
+    }
     var art=e.target.closest('.ordine-cliente'); if(!art) return;
     var o=state.storico.filter(function(x){ return (x.id||impronta(x))===art.dataset.id; })[0]; if(!o) return;
-    if(e.target.closest('[data-rifai]')){ $('#dlgCliOrdini').close(); riapri(o); if(!$('#dlgOrdine').open) apriOrdine('ordine'); }
+    if(e.target.closest('[data-rifai]')) duplica(clienteOrdini,o.righe.map(function(r){ return Object.assign({},r); }));
     else if(e.target.closest('[data-via]') && confirm('Eliminare l’ordine di '+o.cliente.nome+' del '+new Date(o.data).toLocaleDateString('it-IT')+'?')){ togliOrdine(o); disegnaOrdiniCliente(); }
   });
   $$('dialog').forEach(function(d){ d.addEventListener('click',function(e){ if(e.target===d || e.target.closest('[data-chiudi]')) d.close(); }); });
@@ -630,6 +697,7 @@ function eventi(){
   function azione(az){
     if(az==='cliente') $('#btnCliente').click();
     else if(az==='riepilogo') apriRiepilogo();
+    else if(az==='vecchi'){ $('#dlgOrdine').close(); apriOrdiniCliente(state.cliente); }
     else if(az==='invia') invia();
     else if(az==='azienda') inviaAzienda();
     else if(az==='confermato') archivia();
