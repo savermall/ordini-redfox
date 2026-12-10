@@ -286,7 +286,7 @@ function ordine(){
   var corpo=$('#ordineCorpo'), piede=$('#ordinePiede'), sx=corpo.scrollTop;
   if(tab==='storico'){
     piede.innerHTML='';
-    corpo.innerHTML='<div class="carrello-in">'+(state.storico.length?state.storico.map(function(o,i){ return '<div class="storico"><div><b>'+esc(o.cliente.nome)+'</b><small>'+new Date(o.data).toLocaleString('it-IT',{dateStyle:'medium',timeStyle:'short'})+' · '+conta(o.tot.n,'riga','righe')+' · '+euro(o.tot.valore)+'</small></div><button class="btn chiaro" data-riapri="'+i+'">Riapri</button></div>'; }).join(''):'<div class="vuoto">Qui trovi gli ordini che hai confermato come inviati (salvati su questo dispositivo).</div>')+'</div>';
+    corpo.innerHTML='<div class="carrello-in">'+(state.storico.length?state.storico.map(function(o,i){ return '<div class="storico"><div><b>'+esc(o.cliente.nome)+'</b><small>'+new Date(o.data).toLocaleString('it-IT',{dateStyle:'medium',timeStyle:'short'})+' · '+conta(o.tot.n,'riga','righe')+' · '+euro(o.tot.valore)+'</small></div><button class="btn chiaro" data-riapri="'+i+'">Riapri</button></div>'; }).join(''):'<div class="vuoto">Qui trovi gli ordini conclusi (salvati su questo dispositivo).</div>')+'</div>';
     return;
   }
   var l=righe(), c=state.cliente;
@@ -353,6 +353,7 @@ function apriRiepilogo(){
   $('#riepilogoCorpo').innerHTML='<div id="stato">'+(p.length?'<div class="avviso err">'+p.map(esc).join('<br>')+'</div>':'')+'</div>'+Commissione.html(modelloOrdine(),info());
   var d=$('#dlgRiepilogo'); if(!d.open) d.showModal(); $('#riepilogoCorpo').scrollTop=0;
   preparaDocumenti().catch(function(){});
+  compilaModulo().catch(function(){});
 }
 function stato(html,errore){ var s=$($('#dlgRiepilogo').open?'#riepilogoCorpo #stato':'#ordineCorpo #stato'); if(!s) return; s.innerHTML='<div class="avviso'+(errore?' err':'')+'">'+html+'</div>'; s.scrollIntoView({block:'nearest'}); }
 
@@ -433,8 +434,48 @@ function testo(){
   if(state.note) s+='\nNote: '+state.note+'\n';
   return s;
 }
+/* l'Excel è la copia commissione di Red Fox compilata; il file semplice resta solo come riserva */
+var modelloBase=null, compilato=null;
+function caricaModello(){
+  if(!modelloBase) modelloBase=Promise.all([
+    carica('jszip@3.10.1/dist/jszip.min.js'),
+    fetch('modello-commissione.xlsx?v=48').then(function(r){ if(!r.ok) throw new Error('modello '+r.status); return r.arrayBuffer(); })
+  ]).then(function(x){ return x[1]; }).catch(function(e){ modelloBase=null; throw e; });
+  return modelloBase;
+}
+function anagraficaCliente(){ return (state.cliente.codice && riservato.clienti.filter(function(x){ return x.codice===state.cliente.codice; })[0])||{}; }
+function datiModello(){
+  var c=state.cliente, a=anagraficaCliente();
+  var i=String(a.indirizzo||'').match(/^(.*?)(?:\s+(\d+\w?))?,\s*(\d{5})\s+(.*?)(?:\s*\((\w{2})\))?$/)||[];
+  return {
+    intestazione:{codice:/^NUOVO/.test(c.codice)?'':c.codice, nome:c.nome, destinatario:c.destinatario||'', referente:c.referente||a.referente||'', telefono:c.telefono||a.telefono||'',
+      via:i[1]||a.indirizzo||'', numero:i[2]||'', cap:i[3]||'', citta:i[4]||'', prov:i[5]||'', piva:a.piva||'', cf:a.cf||'', sdi:a.sdi||'', email:a.email||'',
+      note:(state.note||'').trim(), data:new Date().toLocaleDateString('it-IT'), agente:CAT.agente},
+    righe:righe().map(function(r){ var x=calcola(r); return {codice:r.codice, sett:r.sett, qta:r.qta, om:x.om, formato:r.formato, prezzo:x.prezzo, accessorio:x.a.accessorio,
+      scelta:x.a.formati.length>1, nome:x.a.nome, serie:x.a.serie, piante:x.piante||x.pezzi, valore:x.valore}; })
+  };
+}
+function compilaModulo(){
+  var dati=datiModello(), chiave=JSON.stringify(dati);
+  if(compilato && compilato.chiave===chiave) return compilato.attesa;
+  var voce={chiave:chiave, file:null, errore:false};
+  voce.attesa=caricaModello().then(function(base){ return ModelloRedFox.compila(window.JSZip,base,dati); })
+    .then(function(f){ voce.file=f; return f; },function(e){ voce.errore=true; if(compilato===voce) compilato=null; console.warn(e); throw e; });
+  compilato=voce;
+  return voce.attesa;
+}
+var TIPO_XLSX='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+function scarica(contenuto,nome,tipo){
+  var a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([contenuto],{type:tipo})); a.download=nome; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); },10000);
+}
 function excel(){
-  if(!window.XLSX){ toast('Preparo il file Excel…'); caricaXLSX().then(excel,scaricaCSV); return; }
+  toast('Compilo la copia commissione…');
+  compilaModulo().then(function(f){ scarica(f,nomeFile()+'.xlsx',TIPO_XLSX); },excelSemplice);
+}
+function excelSemplice(){
+  toast('Modulo Red Fox non disponibile: scarico l’Excel semplice');
+  if(!window.XLSX){ caricaXLSX().then(excelSemplice,scaricaCSV); return; }
   XLSX.writeFile(cartella(),nomeFile()+'.xlsx');
 }
 function scaricaCSV(){
@@ -460,6 +501,9 @@ function allega(form,nome,contenuto,file,tipo){
 function invia(){
   if(!controlla()) return;
   if(!pronti() && !tentativoFatto){ stato('Sto preparando PDF ed Excel: tocca di nuovo “Invia” tra un istante.'); preparaDocumenti().catch(function(){}); return; }
+  compilaModulo().catch(function(){});
+  var modulo=compilato&&compilato.file;
+  if(!modulo && compilato && !compilato.errore){ stato('Sto compilando la copia commissione: tocca di nuovo “Invia” tra un istante.'); return; }
   var t=totali(), c=state.cliente;
   var f=document.createElement('form');
   f.method='POST'; f.action='https://formsubmit.co/'+EMAIL_ORDINI; f.enctype='multipart/form-data'; f.target='_blank'; f.hidden=true;
@@ -468,16 +512,17 @@ function invia(){
   Object.keys(campi).forEach(function(n){ var i=document.createElement('textarea'); i.name=n; i.value=campi[n]; f.appendChild(i); });
   var mancanti=[];
   try{ allega(f,'attachment',documentoPDF().output('arraybuffer'),nomeFile()+'.pdf','application/pdf'); }catch(e){ console.warn(e); mancanti.push('PDF'); }
-  try{ allega(f,'attachment2',XLSX.write(cartella(),{bookType:'xlsx',type:'array'}),nomeFile()+'.xlsx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); }catch(e){ console.warn(e); mancanti.push('Excel'); }
+  try{ allega(f,'attachment2',modulo||XLSX.write(cartella(),{bookType:'xlsx',type:'array'}),nomeFile()+'.xlsx',TIPO_XLSX); }catch(e){ console.warn(e); mancanti.push('Excel'); }
   document.body.appendChild(f); f.submit(); f.remove();
-  stato('<b>Controlla la scheda di FormSubmit che si è aperta.</b> Il portale non può sapere da solo se l’email è partita.'+(mancanti.length?' <b>Attenzione: non allegato '+mancanti.join(' e ')+'</b>: scaricalo e mandalo a parte.':'')+'<br><button class="btn scuro" data-az="confermato">Sì, inviato: archivia</button><button class="btn chiaro" data-az="mailto">Non è partito: usa la mia email</button>');
+  stato('<b>Controlla la scheda di FormSubmit che si è aperta.</b> Il portale non può sapere da solo se l’email è partita.'+(mancanti.length?' <b>Attenzione: non allegato '+mancanti.join(' e ')+'</b>: scaricalo e mandalo a parte.':'')+'<br><button class="btn scuro" data-az="confermato">Sì, inviato: concludi l’ordine</button><button class="btn chiaro" data-az="mailto">Non è partito: usa la mia email</button>');
 }
 function archivia(){
   var l=righe(); if(!l.length) return;
   state.storico.unshift({data:Date.now(), cliente:Object.assign({},state.cliente), note:state.note, tot:totali(l),
     righe:l.map(function(r){ var x=calcola(r); return Object.assign({},r,{prezzoManuale:x.prezzo==null?undefined:x.prezzo}); })});
   state.storico=state.storico.slice(0,50);
-  state.righe={}; state.note=''; salva(); barra(); settimane(); prodotti(); $('#dlgRiepilogo').close(); tab='storico'; ordine(); toast('Ordine archiviato');
+  state.righe={}; state.note=''; state.cliente={codice:'',nome:'',destinatario:'',referente:'',telefono:''};
+  salva(); testataCliente(); barra(); settimane(); prodotti(); $('#dlgRiepilogo').close(); tab='storico'; ordine(); toast('Ordine concluso: lo trovi in “Inviati”');
 }
 function riapri(i){
   var o=state.storico[i]; if(!o) return;
@@ -507,7 +552,7 @@ function eventi(){
     var card=e.target.closest('.prod'); if(!card) return;
     var a=PER_CODICE[card.dataset.code], r=state.righe[a.codice+'|'+state.settimana];
     if(e.target.closest('[data-zoom]')){ if(!a.foto) return; $('#fotoGrande').src=a.foto; $('#fotoGrande').alt=a.nome; $('#fotoDida').textContent=a.codice+' · '+a.nome+(a.serie?' · '+a.serie:''); $('#dlgFoto').showModal(); return; }
-    var f=e.target.closest('[data-formato]');
+    var f=e.target.closest('button[data-formato]');
     if(f){ card.dataset.formato=f.dataset.formato; if(r) imposta(a.codice,state.settimana,r.qta,+f.dataset.formato); aggiornaScheda(card); return; }
     var p=e.target.closest('[data-passo]');
     if(p){ if(!state.settimana) return; imposta(a.codice,state.settimana,(r?r.qta:0)+ +p.dataset.passo, +(card.dataset.formato||0)||null); aggiornaScheda(card); }
@@ -531,6 +576,7 @@ function eventi(){
     else if(az==='riepilogo') apriRiepilogo();
     else if(az==='invia') invia();
     else if(az==='confermato') archivia();
+    else if(az==='concludi'){ if(confirm('Concludere l’ordine di '+(state.cliente.nome||'cliente non scelto')+'?\nVa in “Inviati” e il carrello si svuota. L’email non viene inviata di nuovo.')) archivia(); }
     else if(az==='mailto') location.href='mailto:'+EMAIL_ORDINI+'?subject='+encodeURIComponent('Ordine Red Fox — '+state.cliente.nome)+'&body='+encodeURIComponent(testo());
     else if(az==='whatsapp'){ if(controlla()) window.open('https://wa.me/?text='+encodeURIComponent(testo()),'_blank','noopener'); }
     else if(az==='pdf') scaricaPDF();
