@@ -42,6 +42,7 @@ var state={settimana:null, cat:'tutte', serie:'', q:'', fNovita:false, fOrdine:f
 })();
 if(!SETTIMANE.some(function(s){ return s.key===state.settimana; })) state.settimana=SETTIMANE.length?SETTIMANE[0].key:'';
 state.q='';
+if(state.cat!=='tutte' && !CAT.categorie.some(function(c){ return c.nome===state.cat; })){ state.cat='tutte'; state.serie=''; }
 function salva(){ try{ localStorage.setItem(LS,JSON.stringify(state)); }catch(e){ toast('Memoria del browser piena: ordine non salvato'); } }
 
 /* ---------- prezzi e totali ---------- */
@@ -484,7 +485,7 @@ var modelloBase=null, compilato=null;
 function caricaModello(){
   if(!modelloBase) modelloBase=Promise.all([
     carica('jszip@3.10.1/dist/jszip.min.js'),
-    fetch('modello-commissione.xlsx?v=61').then(function(r){ if(!r.ok) throw new Error('modello '+r.status); return r.arrayBuffer(); })
+    fetch('modello-commissione.xlsx?v=62').then(function(r){ if(!r.ok) throw new Error('modello '+r.status); return r.arrayBuffer(); })
   ]).then(function(x){ return x[1]; }).catch(function(e){ modelloBase=null; throw e; });
   return modelloBase;
 }

@@ -22,11 +22,20 @@ window.SETTIMANE_RF={lunedi:lunedi, futura:futura,
     return out.filter(function(s){ return futura(s.key); });
   }};
 
+/* le categorie del portale seguono la pianta, non le pagine della copia commissione */
+var PER_SERIE={'Confetti Garden':'Confetti','Confetti Carnelia':'Confetti','Begonie':'Begonie','Petticoat':'Impatiens','Magnum':'Impatiens',
+  'Elegance':'Graziosa / Elegance','Graziosa':'Graziosa / Elegance','Graziosa Piccola':'Graziosa / Elegance','Profumata':'Graziosa / Elegance',
+  'Margarita':'Osteospermum','Margarita Plus':'Osteospermum','Margarita Spoon':'Osteospermum','Margarita Double':'Osteospermum',
+  'Bacopa':'Bacopa','Bidens':'Bidens','Lobelia':'Lobelia','Glechoma':'Glechoma','Lysimachia':'Lysimachia','Plectranthus':'Plectranthus','Portulaca':'Portulaca',
+  'Scaevola':'Scaevola','Dipladenia Flordenia':'Dipladenia','Fuchsia Classic':'Fuchsia','Fuchsia Ballerina':'Fuchsia','Rock Crystal':'Delosperma','Solstice':'Delosperma',
+  'Main Street':'Coleus','Stained Glassworks':'Coleus','Down Town':'Coleus','Tradescantia':'Tradescantia','Senecio Mandala':'Senecio','Cuphea':'Cuphea',
+  'Chamaesyce':'Chamaesyce','Lobularia Yolo':'Lobularia','Crossandra':'Crossandra','Ipomea':'Ipomea','Sanvitalia':'Sanvitalia','Lantana':'Lantana','Nemesia':'Nemesia','Hibiscus':'Hibiscus'};
+var PER_PAGINA={'Gerani (Pelargonium)':'Gerani','Petunie / Osteospermum':'Petunie','Dahlie / Impatiens':'Dahlie','Garofanini / Confetti':'Garofanini'};
 window.preparaCatalogo=function(){
   var C=window.CATALOGO, F=window.FORMATI||{}, M=window.MODIFICHE||{};
   var out=[], vasi={};
   C.articoli.forEach(function(a){
-    var nomeCat=a.categoria.replace(/\s*\(\d+\)\s*$/,'').replace(' — solo vasetto','');
+    var nomeCat=PER_SERIE[a.serie]||PER_PAGINA[a.categoria]||a.categoria.replace(/\s*\(\d+\)\s*$/,'').replace(' — solo vasetto','');
     if(a.accessorio){
       /* lo stesso vasetto compare in più serie: una sola scheda per codice */
       var v=vasi[a.codice];
@@ -47,7 +56,13 @@ window.preparaCatalogo=function(){
   });
   var cat=[];
   out.forEach(function(a){ var c=cat.find(function(k){return k.nome===a.categoria;}); if(c) c.n++; else cat.push({nome:a.categoria,n:1}); });
-  cat.sort(function(a,b){ return (a.nome==='Vasetti')-(b.nome==='Vasetti'); });
+  /* categorie in ordine alfabetico; quelle con una o due piante vanno in "Altre piante", in fondo con i vasetti */
+  cat.filter(function(c){ return c.n<=2 && c.nome!=='Vasetti'; }).forEach(function(c){ out.forEach(function(a){ if(a.categoria===c.nome) a.categoria='Altre piante'; }); });
+  var conta={}; out.forEach(function(a){ conta[a.categoria]=(conta[a.categoria]||0)+1; });
+  var posto=function(n){ return n==='Vasetti'?2:n==='Altre piante'?1:0; };
+  var confronta=function(a,b){ return posto(a)-posto(b) || a.localeCompare(b,'it'); };
+  cat=Object.keys(conta).sort(confronta).map(function(n){ return {nome:n, n:conta[n]}; });
+  out.sort(function(a,b){ return confronta(a.categoria,b.categoria) || (a.categoria==='Altre piante'?a.serie.localeCompare(b.serie,'it'):0); });
   return {stagione:C.stagione, agente:C.agente, articoli:out, categorie:cat};
 };
 })();
