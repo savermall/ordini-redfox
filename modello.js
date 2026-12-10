@@ -58,15 +58,24 @@ function struttura(celle){
   var capi=celle.filter(function(c){ return c.t==='Codice' && c.r>rigaSett && c.r<=rigaSett+2; }).sort(function(a,b){ return a.n-b.n; });
   var blocchi=capi.map(function(k,i){
     var fine=capi[i+1]?capi[i+1].n:999;
-    return {n:k.n, fine:fine, col:k.c, sett:sett.filter(function(s){ return s.n>k.n && s.n<fine; }).slice(0,3), formati:{}};
+    return {n:k.n, fine:fine, col:k.c, sett:sett.filter(function(s){ return s.n>k.n && s.n<fine; }).slice(0,3), formati:[], sezioni:[]};
   });
-  /* righe con i pallini del formato: "Radicato in ... 104" */
+  /* righe in alto dove si mette la X del formato ("Radicato in ... 104") e sezioni che hanno
+     le proprie caselle accanto al titolo ("Radicato in CARTONE 60 ... IN ALVEARE 84") */
   blocchi.forEach(function(b){
     celle.forEach(function(c){
-      if(c.r>=rigaSett || c.n!==b.n) return;
+      if(c.n!==b.n) return;
+      if(c.r>rigaSett){
+        var due=c.t.match(/CARTONE\D*(60)\s+IN ALVEARE\D*(84)/);
+        if(due) b.sezioni.push({riga:c.r, formati:[+due[1],+due[2]]});
+        return;
+      }
+      if(c.r===rigaSett) return;
       var f=(c.t.match(/(?:CARTONE|ALVEARE)\D*(126|104|84|60)\b/)||[])[1];
-      if(f) b.formati[f]=c.r;
+      if(f) b.formati.push({formato:+f, riga:c.r, testo:c.t});
+      else if(/^Radicato in (CARTONE|ALVEARE)$/.test(c.t)) b.libera=c.r;
     });
+    b.sezioni.sort(function(x,y){ return x.riga-y.riga; });
   });
   return {rigaSett:rigaSett, blocchi:blocchi};
 }
@@ -110,7 +119,8 @@ function compila(JSZip, dati, ordine){
       var pagine=Math.max(1,Math.ceil(settimane.length/3));
       for(var p=0;p<pagine;p++){
         var w=settimane.slice(p*3,p*3+3), foglio=p?duplica(f,p+1,++extra):f;
-        foglio.xml=riempi(f,w,p===0);
+        foglio.croci=[];
+        foglio.xml=riempi(f,w,p===0,foglio.croci);
         usati.push(foglio);
       }
     });
@@ -133,8 +143,36 @@ function compila(JSZip, dati, ordine){
     zip.file('xl/workbook.xml',wb); zip.file('xl/_rels/workbook.xml.rels',wbRels); zip.file('[Content_Types].xml',tipi); zip.file('xl/styles.xml',stili);
     return Promise.all(attese);
   }).then(function(){
+    return Promise.all(fogli.map(segnaCaselle));
+  }).then(function(){
     return zip.generateAsync({type:'uint8array', compression:'DEFLATE'});
   });
+
+  /* le caselle accanto ai titoli sono immagini: la X è un riquadro di testo messo nello stesso punto */
+  function segnaCaselle(f){
+    if(!f.croci||!f.croci.length) return;
+    return leggi(f.percorso.replace('worksheets/','worksheets/_rels/')+'.rels').then(function(rel){
+      var percorso='xl/drawings/'+rel.match(/drawings\/(drawing\d+\.xml)/)[1];
+      return leggi(percorso).then(function(d){
+        var caselle=(d.match(/<xdr:(twoCellAnchor|oneCellAnchor)\b[\s\S]*?<\/xdr:\1>/g)||[]).filter(function(a){ return a.indexOf('<xdr:pic>')>=0; }).map(function(a){
+          var tipo=a.match(/^<xdr:(\w+)/)[1];
+          return {tipo:tipo, da:a.match(/<xdr:from>[\s\S]*?<\/xdr:from>/)[0], a:a.match(tipo==='twoCellAnchor'?/<xdr:to>[\s\S]*?<\/xdr:to>/:/<xdr:ext [^>]*\/>/)[0],
+            col:+a.match(/<xdr:from><xdr:col>(\d+)/)[1], riga:+a.match(/<xdr:from>[\s\S]*?<xdr:row>(\d+)/)[1]};
+        });
+        var fatte={}, nuove='';
+        f.croci.forEach(function(x){
+          var c=caselle.filter(function(k){ return k.riga===x.riga-1 && k.col>=x.colonna-1; }).sort(function(p,q){ return p.col-q.col; })[x.casella];
+          if(!c || fatte[x.riga+'|'+x.casella]) return;
+          fatte[x.riga+'|'+x.casella]=true;
+          var id=900+Object.keys(fatte).length;
+          nuove+='<xdr:'+c.tipo+(c.tipo==='twoCellAnchor'?' editAs="oneCell"':'')+'>'+c.da+c.a+'<xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="'+id+'" name="X formato '+id+'"/><xdr:cNvSpPr txBox="1"/></xdr:nvSpPr>'+
+            '<xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></xdr:spPr><xdr:txBody><a:bodyPr wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr"/><a:lstStyle/>'+
+            '<a:p><a:pPr algn="ctr"/><a:r><a:rPr lang="it-IT" sz="1200" b="1"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:latin typeface="Arial"/></a:rPr><a:t>X</a:t></a:r></a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:'+c.tipo+'>';
+        });
+        zip.file(percorso,d.replace('</xdr:wsDr>',function(){ return nuove+'</xdr:wsDr>'; }));
+      });
+    });
+  }
 
   function intestazione(x,celle){
     var h=ordine.intestazione;
@@ -154,7 +192,7 @@ function compila(JSZip, dati, ordine){
     return x;
   }
 
-  function riempi(f,settimane,primaPagina){
+  function riempi(f,settimane,primaPagina,croci){
     var x=intestazione(f.xml,f.celle), s=f.s, perBlocco=new Map(), vasi={};
     var cella={}; f.celle.forEach(function(c){ cella[c.ref]=c; });
     f.righe.forEach(function(r){
@@ -169,17 +207,27 @@ function compila(JSZip, dati, ordine){
     });
     var totali=new Map(), prezziBlocco=new Map();
     perBlocco.forEach(function(lista,b){
-      /* pallino pieno sul formato usato; se nella stessa settimana ce n'è più d'uno, il formato va accanto alla quantità */
-      var formati={};
-      lista.forEach(function(v){ (formati[v.i]=formati[v.i]||{})[v.r.formato]=true; });
-      Object.keys(formati).forEach(function(i){
-        Object.keys(formati[i]).forEach(function(fm){ if(b.formati[fm]&&b.sett[i]) x=scrivi(x,b.sett[i].c+b.formati[fm],'l'); });
+      /* X in alto (o nella casella della sezione) sul formato usato; il formato va accanto alla
+         quantità solo se con una X non si capirebbe, perché ce ne sono due diversi */
+      var gruppi={}, segni={};
+      lista.forEach(function(v){
+        v.sez=b.sezioni.filter(function(z){ return z.riga<v.riga; }).pop();
+        var tipo=/^Begoni/.test(v.r.serie)?'Begoni':/^Confetti/.test(v.r.serie)?'Confetti':'';
+        var c=b.formati.filter(function(x){ return x.formato===+v.r.formato; });
+        if(c.length>1) c=c.filter(function(x){ return tipo?x.testo.indexOf(tipo)>=0:!/Confetti|Begoni/.test(x.testo); });
+        v.alto=v.sez?null:c[0]?c[0].riga:b.libera;
+        v.gruppo=v.sez?'S'+v.sez.riga:v.i+'|'+tipo;
+        (gruppi[v.gruppo]=gruppi[v.gruppo]||{})[v.r.formato]=true;
+        if(v.alto && b.sett[v.i]) segni[b.sett[v.i].c+v.alto]=true;
+        if(v.sez){ var k=v.sez.formati.indexOf(+v.r.formato); if(k>=0) croci.push({riga:v.sez.riga, colonna:b.n, casella:k}); }
       });
+      Object.keys(segni).forEach(function(ref){ x=scrivi(x,ref,[{t:'X', stile:'<b/><sz val="12"/><rFont val="Arial"/>'}]); });
       var perRiga={};
       lista.forEach(function(v){
         var r=v.r, col=b.sett[v.i]; if(!col) return;
-        var misto=Object.keys(formati[v.i]).length>1 || (r.scelta && !b.formati[r.formato]);
-        var q=r.om?(r.qta?r.qta+'+'+r.om+' om.':r.om+' omaggio'):r.qta;
+        var previsto=v.sez?v.sez.formati.indexOf(+r.formato)>=0:!!v.alto;
+        var misto=Object.keys(gruppi[v.gruppo]).length>1 || (r.scelta && !previsto);
+        var q=r.om?(r.qta?r.qta+'+'+r.om+' om.':r.om+(r.om===1?' omaggio':' omaggi')):r.qta;
         if(misto) q=q+' x'+r.formato;
         x=scrivi(x,col.c+v.riga,q);
         (perRiga[v.riga]=perRiga[v.riga]||[]).push(r);

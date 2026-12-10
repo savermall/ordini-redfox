@@ -34,6 +34,8 @@ function somma(righe){
   });
   return t;
 }
+/* "+1" solo se l'omaggio si aggiunge a contenitori pagati; se c'è solo quello, "1 omaggio" */
+function omaggio(om, pagati){ return !om?'':pagati?'+'+om:om+(om===1?' omaggio':' omaggi'); }
 function quantita(t){
   var p=[];
   if(t.cont) p.push(conta(t.cont,'contenitore','contenitori'),intero(t.piante)+' piante');
@@ -65,13 +67,13 @@ function html(M, info){
     w.righe.forEach(function(m){
       if(m.categoria!==cat){ cat=m.categoria; h+='<tr class="com-cat"><td colspan="8">'+esc(cat)+'</td></tr>'; }
       h+='<tr><td class="sx tel-no">'+m.codice+'</td><td class="sx nome-col">'+esc(m.nome)+'<small><span class="solo-tel">'+m.codice+' · </span>'+esc(m.serie)+'<span class="solo-tel">'+(m.serie?' · ':'')+(m.acc?'pz':m.formato+' fori')+' · '+unit(m.prezzo)+'</span></small></td>'+
-        '<td class="tel-no">'+m.formato+'</td><td class="qta">'+(m.q||'–')+'</td><td class="om">'+(m.om?'<em>+'+m.om+'</em>':'')+'</td><td>'+intero(m.piante)+(m.acc?' pz':'')+'</td><td class="tel-no">'+unit(m.prezzo)+'</td><td class="val-col">'+valoreRiga(m)+'</td></tr>';
+        '<td class="tel-no">'+m.formato+'</td><td class="qta">'+(m.q||'–')+'</td><td class="om">'+(m.om?'<em>'+omaggio(m.om,m.q)+'</em>':'')+'</td><td>'+intero(m.piante)+(m.acc?' pz':'')+'</td><td class="tel-no">'+unit(m.prezzo)+'</td><td class="val-col">'+valoreRiga(m)+'</td></tr>';
     });
-    h+='</tbody><tfoot><tr><td class="sx tel-no"></td><td class="sx">Totale settimana '+esc(w.sett)+'</td><td class="tel-no"></td><td>'+(t.cont?t.cont-t.contOm:'')+'</td><td class="om">'+(t.contOm?'<em>+'+t.contOm+'</em>':'')+'</td><td>'+(t.cont?intero(t.piante):'')+(t.vasi?(t.cont?' + ':'')+intero(t.vasi)+' pz':'')+'</td><td class="tel-no"></td><td>'+euro(t.valore)+'</td></tr></tfoot></table></section>';
+    h+='</tbody><tfoot><tr><td class="sx tel-no"></td><td class="sx">Totale settimana '+esc(w.sett)+'</td><td class="tel-no"></td><td>'+(t.cont?t.cont-t.contOm:'')+'</td><td class="om">'+(t.contOm?'<em>'+omaggio(t.contOm,t.cont-t.contOm)+'</em>':'')+'</td><td>'+(t.cont?intero(t.piante):'')+(t.vasi?(t.cont?' + ':'')+intero(t.vasi)+' pz':'')+'</td><td class="tel-no"></td><td>'+euro(t.valore)+'</td></tr></tfoot></table></section>';
   });
   if(M.settimane.length>1){
     h+='<section class="com-riep"><h4>Riepilogo consegne</h4><table><thead><tr><th class="sx">Settimana</th><th>Cont.</th><th>Omaggio</th><th>Piante</th><th>Valore</th></tr></thead><tbody>'+
-      M.settimane.map(function(w){ var t=w.tot; return '<tr><td class="sx">'+esc(w.sett)+' <small>dal '+esc(info.giorno(w.sett))+'</small></td><td>'+(t.cont-t.contOm)+'</td><td>'+(t.contOm?'+'+t.contOm:'')+'</td><td>'+intero(t.piante)+(t.vasi?' + '+intero(t.vasi)+' pz':'')+'</td><td>'+euro(t.valore)+'</td></tr>'; }).join('')+'</tbody></table></section>';
+      M.settimane.map(function(w){ var t=w.tot; return '<tr><td class="sx">'+esc(w.sett)+' <small>dal '+esc(info.giorno(w.sett))+'</small></td><td>'+(t.cont-t.contOm)+'</td><td>'+omaggio(t.contOm,t.cont-t.contOm)+'</td><td>'+intero(t.piante)+(t.vasi?' + '+intero(t.vasi)+' pz':'')+'</td><td>'+euro(t.valore)+'</td></tr>'; }).join('')+'</tbody></table></section>';
   }
   h+='<div class="com-totale"><div><span>Totale ordine</span><small>'+quantita(M.totale)+'</small></div><b>'+euro(M.totale.valore)+'</b></div>'+noteTotali(M.totale).map(function(n){ return '<p class="com-nota">'+esc(n)+'</p>'; }).join('');
   if(info.note) h+='<p class="com-note"><b>Note:</b> '+esc(info.note).replace(/\n/g,'<br>')+'</p>';
@@ -107,7 +109,7 @@ function pdf(M, info, logo){
     y+=alto+5;
   } else y+=3;
   var stile={font:'helvetica',fontSize:8,cellPadding:{top:1.5,bottom:1.5,left:1.6,right:1.6},textColor:verde,lineColor:linea,lineWidth:{bottom:.15},valign:'middle',halign:'right'};
-  var col={0:{cellWidth:13,halign:'left'},1:{halign:'left'},2:{cellWidth:28,halign:'left',textColor:grigio},3:{cellWidth:10},4:{cellWidth:11,fontStyle:'bold'},5:{cellWidth:15},6:{cellWidth:19},7:{cellWidth:17},8:{cellWidth:19}};
+  var col={0:{cellWidth:13,halign:'left'},1:{halign:'left'},2:{cellWidth:28,halign:'left',textColor:grigio},3:{cellWidth:10},4:{cellWidth:11,fontStyle:'bold'},5:{cellWidth:18},6:{cellWidth:19},7:{cellWidth:17},8:{cellWidth:19}};
   M.settimane.forEach(function(w){
     var t=w.tot;
     if(y>H-52){ doc.addPage(); y=13; }
@@ -115,7 +117,7 @@ function pdf(M, info, logo){
     w.righe.forEach(function(m){
       if(m.categoria!==cat){ cat=m.categoria; body.push([{content:p(cat),colSpan:9,styles:{fontStyle:'bold',fillColor:chiaro,halign:'left',textColor:verde}}]); }
       body.push([m.codice,p(m.nome),p(m.serie),String(m.formato),m.q?String(m.q):'-',
-        m.om?{content:'+'+m.om,styles:{textColor:arancio,fontStyle:'bold'}}:'', intero(m.piante)+(m.acc?' pz':''), unit(m.prezzo), p(valoreRiga(m))]);
+        m.om?{content:omaggio(m.om,m.q),styles:{textColor:arancio,fontStyle:'bold'}}:'', intero(m.piante)+(m.acc?' pz':''), unit(m.prezzo), p(valoreRiga(m))]);
     });
     var titolo={fillColor:verde,textColor:255,fontStyle:'bold'};
     doc.autoTable({startY:y, margin:{left:L,right:L,top:13,bottom:13}, theme:'plain', styles:stile, columnStyles:col, rowPageBreak:'avoid', showFoot:'lastPage',
@@ -123,7 +125,7 @@ function pdf(M, info, logo){
              {content:p(quantita(t).replace(/ contenitor[ei]/,' cont.'))+'    '+euro(t.valore),colSpan:4,styles:Object.assign({fontSize:9,halign:'right',cellPadding:2.6},titolo)}],
             ['Codice','Varietà','Serie','Fori','Cont.','Omaggio','Piante','€ unit.','Valore'].map(function(n,i){ return {content:n,styles:{fontSize:6.8,fontStyle:'bold',textColor:grigio,halign:i<3?'left':'right',lineWidth:{bottom:.4}}}; })],
       body:body,
-      foot:[[{content:'Totale settimana '+w.sett,colSpan:4,styles:{halign:'left'}}, t.cont?String(t.cont-t.contOm):'', t.contOm?'+'+t.contOm:'', (t.cont?intero(t.piante):'')+(t.vasi?(t.cont?' + ':'')+intero(t.vasi)+' pz':''), '', euro(t.valore)]],
+      foot:[[{content:'Totale settimana '+w.sett,colSpan:4,styles:{halign:'left'}}, t.cont?String(t.cont-t.contOm):'', omaggio(t.contOm,t.cont-t.contOm), (t.cont?intero(t.piante):'')+(t.vasi?(t.cont?' + ':'')+intero(t.vasi)+' pz':''), '', euro(t.valore)]],
       footStyles:{fillColor:[244,242,236],textColor:verde,fontStyle:'bold',halign:'right'}});
     y=doc.lastAutoTable.finalY+5;
   });
@@ -135,7 +137,7 @@ function pdf(M, info, logo){
     doc.autoTable({startY:y, margin:{left:L,right:L,top:13,bottom:13}, theme:'plain', styles:stile, rowPageBreak:'avoid',
       columnStyles:{0:{halign:'left'}},
       head:[['Settimana','Contenitori','Omaggio','Piante','Valore'].map(function(n,i){ return {content:n,styles:{fontSize:6.8,textColor:grigio,halign:i?'right':'left',lineWidth:{bottom:.4}}}; })],
-      body:M.settimane.map(function(w){ var t=w.tot; return [p(w.sett+'  -  dal '+info.giorno(w.sett)),String(t.cont-t.contOm),t.contOm?'+'+t.contOm:'',intero(t.piante)+(t.vasi?' + '+intero(t.vasi)+' pz':''),euro(t.valore)]; })});
+      body:M.settimane.map(function(w){ var t=w.tot; return [p(w.sett+'  -  dal '+info.giorno(w.sett)),String(t.cont-t.contOm),omaggio(t.contOm,t.cont-t.contOm),intero(t.piante)+(t.vasi?' + '+intero(t.vasi)+' pz':''),euro(t.valore)]; })});
     y=doc.lastAutoTable.finalY+5;
   }
   var note=noteTotali(M.totale), testoNote=[];
