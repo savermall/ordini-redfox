@@ -16,6 +16,10 @@ function piante(c){
     return '<tr><td>'+k+'</td><td>'+esc(PER[k].nome)+'<small>'+esc(PER[k].serie||PER[k].categoria)+'</small></td><td>'+p[k].toLocaleString('it-IT',{minimumFractionDigits:3,maximumFractionDigits:4})+' €</td></tr>';
   });
 }
+function anagrafica(c){
+  var righe=[['Indirizzo',c.indirizzo],['P. IVA',c.piva],['Cod. fiscale',c.cf],['Codice univoco',c.sdi],['Email',c.email],['Referente',c.referente],['Telefono',c.telefono]].filter(function(x){ return x[1]; });
+  return righe.length?'<div class="c-ana">'+righe.map(function(x){ return '<span><small>'+x[0]+'</small>'+esc(x[1])+'</span>'; }).join('')+'</div>':'';
+}
 function disegna(){
   var q=piano($('filtro').value.trim());
   var l=D.clienti.filter(function(c){ return !q||piano(c.nome+' '+c.codice).indexOf(q)>=0; }).sort(function(a,b){ return a.nome.localeCompare(b.nome,'it'); });
@@ -24,6 +28,7 @@ function disegna(){
     var r=piante(c.codice), inviati=storico.filter(function(o){ return o.cliente.codice===c.codice; }).length;
     return '<article class="c-scheda"><div class="c-testa"><div><b>'+esc(c.nome)+'</b><small>Cod. '+esc(c.codice)+(inviati?' · '+conta(inviati,'ordine inviato','ordini inviati'):'')+'</small></div>'+
       (inCorso===c.codice?'<a class="btn primario" href="primavera.html?apri=ordine">Riprendi ordine</a>':'<a class="btn scuro" href="primavera.html?cliente='+encodeURIComponent(c.codice)+'">Ordina</a>')+'</div>'+
+      anagrafica(c)+
       (r.length?'<details><summary>'+conta(r.length,'pianta ordinata','piante ordinate')+' nel 2025-26</summary><table><thead><tr><th>Codice</th><th>Varietà</th><th>Prezzo 2025-26</th></tr></thead><tbody>'+r.join('')+'</tbody></table></details>':'<span class="meta">Nessuno storico prezzi: vale il listino.</span>')+'</article>';
   }).join('')||'<div class="vuoto">Nessun cliente trovato.</div>';
 }
