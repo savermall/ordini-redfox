@@ -22,7 +22,7 @@ function disegna(){
   $('quanti').textContent=conta(l.length,'cliente','clienti');
   $('elenco').innerHTML=l.map(function(c){
     var r=piante(c.codice), fatti=storico.filter(function(o){ return o.cliente.codice===c.codice; }).length;
-    return '<article class="c-scheda"><div class="c-testa"><div><b>'+esc(c.nome)+'</b><small>Cod. '+esc(c.codice)+'</small></div>'+
+    return '<article class="c-scheda"><div class="c-testa"><div><b>'+esc(c.nome)+'</b><small>'+(codiceVero(c.codice)?'Cod. '+esc(c.codice):'Nuovo cliente')+'</small></div>'+
       (inCorso===c.codice?'<a class="btn primario" href="primavera.html?apri=ordine">Riprendi ordine</a>':'<a class="btn scuro" href="primavera.html?cliente='+encodeURIComponent(c.codice)+'">Ordina</a>')+'</div>'+
       '<a class="btn chiaro" href="primavera.html?ordini='+encodeURIComponent(c.codice)+'">Tutti i suoi ordini'+(fatti?' ('+fatti+')':'')+'</a>'+
       (r.length?'<details><summary>'+conta(r.length,'pianta ordinata','piante ordinate')+' nel 2025-26</summary><table><thead><tr><th>Codice</th><th>Varietà</th><th>Prezzo 2025-26</th></tr></thead><tbody>'+r.join('')+'</tbody></table></details>':'<span class="meta">Nessuno storico prezzi: vale il listino.</span>')+'</article>';

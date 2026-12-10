@@ -21,6 +21,7 @@ function entra(utente,password){
 }
 function avvia(d){
   window.AGENTE={id:d.utente, nome:d.nome};
+  window.codiceVero=function(c){ return /^NUOVO/.test(c||'')?'':(c||''); };   /* NUOVO01: provvisorio, non si mostra */
   window.CLIENTI_DATI={clienti:d.clienti, prezzi:d.prezzi, precedenti:d.precedenti||{}, invio:d.invio||null};
   /* ogni agente ha il suo ordine in corso; quello salvato prima dell'area agenti resta a Mallamaci */
   window.LS_ORDINE='redfox_ordine_v2:'+d.utente;

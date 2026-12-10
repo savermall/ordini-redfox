@@ -37,11 +37,17 @@ function lavoro(){
     : '<p>Nessun ordine aperto su questo dispositivo.</p><a class="btn primario" href="primavera.html?cat=tutte">Nuovo ordine</a>';
   var st=((s&&s.storico)||[]).slice(0,3);
   $('inviati').innerHTML=st.length
-    ? '<ul>'+st.map(function(o){ return '<li><span>'+esc((o.cliente&&o.cliente.nome)||'—')+'</span><small>'+new Date(o.data).toLocaleDateString('it-IT',{day:'numeric',month:'short'})+'</small></li>'; }).join('')+'</ul><a class="btn chiaro" href="primavera.html?apri=storico">Apri lo storico</a>'
-    : '<p>Gli ordini confermati come inviati compariranno qui.</p>';
+    ? '<ul>'+st.map(function(o){ return '<li><span>'+esc((o.cliente&&o.cliente.nome)||'—')+'</span><small>'+(o.inviato?'✓ inviato · ':'')+new Date(o.data).toLocaleDateString('it-IT',{day:'numeric',month:'short'})+'</small></li>'; }).join('')+'</ul><a class="btn chiaro" href="primavera.html?apri=storico">Apri lo storico</a>'
+    : '<p>Gli ordini conclusi compariranno qui.</p>';
   $('settimane').innerHTML=SETT.slice(0,8).map(function(w){
     return '<a href="primavera.html?sett='+encodeURIComponent(w.key)+'"><b>'+w.key+'</b><small>dal '+esc(w.mese)+'</small>'+(per[w.key]?'<i>'+conta(per[w.key],'riga','righe')+'</i>':'')+'</a>';
   }).join('');
 }
 lavoro(); window.addEventListener('pageshow',lavoro);
+function leggi(){ try{ return JSON.parse(localStorage.getItem(window.LS_ORDINE)||'null')||{}; }catch(e){ return {}; } }
+OrdiniRedFox.sincronizza(window.AGENTE.id, function(){ return leggi().storico||[]; }, function(l){
+  var s=leggi(); s.storico=l; if(!s.righe) s.righe={}; if(!s.cliente) s.cliente={codice:'',nome:''};
+  try{ localStorage.setItem(window.LS_ORDINE,JSON.stringify(s)); }catch(e){}
+  lavoro();
+});
 })();
