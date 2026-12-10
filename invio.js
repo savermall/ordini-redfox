@@ -10,7 +10,13 @@ function impronta(t){ return crypto.subtle.digest('SHA-256',new TextEncoder().en
 var dlg, corpo, o, info;
 
 function chiave(){ return 'redfox_invio_'+o.agente; }
-function collegamento(){ try{ return JSON.parse(localStorage.getItem(chiave())||'null'); }catch(e){ return null; } }
+/* il collegamento arriva con l'accesso dell'agente (niente da configurare); in mancanza, quello
+   inserito a mano in questo browser */
+function leggi(agente){
+  var dentro=window.CLIENTI_DATI&&window.CLIENTI_DATI.invio; if(dentro) return dentro;
+  try{ return JSON.parse(localStorage.getItem('redfox_invio_'+agente)||'null'); }catch(e){ return null; }
+}
+function collegamento(){ return leggi(o.agente); }
 function chiama(dati){
   var c=collegamento();
   dati.codice=c.codice;
@@ -51,8 +57,7 @@ function anteprima(){
       '<div><dt><label for="invioOggetto">Oggetto</label></dt><dd><input class="campo" id="invioOggetto" value="'+esc(o.oggetto)+'"></dd></div>'+
       '<div><dt>Testo</dt><dd class="invio-testo">'+esc(r.testo)+'</dd></div>'+
       '<div><dt>Allegato</dt><dd><b>'+esc(o.nomeFile)+'</b><br><button class="link" type="button" data-i="scarica">Aprilo per controllarlo</button></dd></div>'+
-      '</dl><button class="btn chiaro" type="button" data-i="prova">Prova: solo a '+esc(r.prova)+'</button>'+
-      '<button class="link" type="button" data-i="collegamento">Cambia collegamento</button></details></div>';
+      '</dl><button class="btn chiaro" type="button" data-i="prova">Prova: solo a '+esc(r.prova)+'</button></details></div>';
   },function(){ modulo('Non riesco a collegarmi alla posta: controlla la connessione.'); });
 }
 
@@ -94,14 +99,15 @@ function crea(){
 
 /* opzioni: agente, cliente, oggetto, nomeFile, riassunto, firma, excel() -> Promise<Uint8Array>, scarica(), concludi() */
 window.InvioRedFox={
-  collegato:function(agente){ try{ return !!JSON.parse(localStorage.getItem('redfox_invio_'+agente)||'null'); }catch(e){ return false; } },
+  collegato:function(agente){ return !!leggi(agente); },
   chiama:function(agente,dati){
-    var c=JSON.parse(localStorage.getItem('redfox_invio_'+agente)); dati.codice=c.codice;
+    var c=leggi(agente); dati.codice=c.codice;
     return fetch(c.url,{method:'POST',body:JSON.stringify(dati)}).then(function(r){ return r.json(); });
   },
   apri:function(opzioni){
   if(!dlg) crea();
   o=opzioni; if(!dlg.open) dlg.showModal();
-  if(collegamento()) anteprima(); else modulo();
+  if(o.agente==='prova') corpo.innerHTML='<div class="invio"><p>Questo è l’accesso di prova: l’invio all’azienda è disattivato, non parte nessuna email.</p></div>';
+  else if(collegamento()) anteprima(); else modulo();
 }};
 })();
