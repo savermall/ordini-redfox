@@ -97,6 +97,8 @@ function compila(JSZip, dati, ordine){
   }).then(function(t){
     ss=leggiCondivise(t[0]); wb=t[1]; wbRels=t[2]; tipi=t[3]; stili=t[4];
     var rel={}; (wbRels.match(/<Relationship [^>]*>/g)||[]).forEach(function(r){ rel[r.match(/Id="([^"]+)"/)[1]]=r.match(/Target="([^"]+)"/)[1].replace(/^\/?(xl\/)?/,'xl/'); });
+    /* il foglio in bianco del modulo ("Vuota") per l'azienda si chiama "Generico" */
+    wb=wb.replace(/(<sheet [^>]*name=")Vuota"/,'$1Generico"').replace(/'?\bVuota'?!/g,'Generico!');
     var elenco=wb.match(/<sheet [^>]*\/>/g);
     return Promise.all(elenco.map(function(tag,i){
       var percorso=rel[tag.match(/r:id="([^"]+)"/)[1]];
@@ -125,13 +127,16 @@ function compila(JSZip, dati, ordine){
       var settimane=[]; ordine.righe.forEach(function(r){ if(f.righe.indexOf(r)>=0 && !r.accessorio && settimane.indexOf(r.sett)<0) settimane.push(r.sett); });
       var ordina=function(k){ var p=k.split('/'); return p[1]*100+ +p[0]; }; settimane.sort(function(a,b){ return ordina(a)-ordina(b); });
       var pagine=Math.max(1,Math.ceil(settimane.length/3));
+      var pulito=f.xml;
       for(var p=0;p<pagine;p++){
         var w=settimane.slice(p*3,p*3+3), foglio=p?duplica(f,p+1,++extra):f;
         foglio.croci=[];
-        foglio.xml=riempi(f,w,p===0,foglio.croci);
+        foglio.xml=riempi(f,w,p===0,foglio.croci,pulito);
         usati.push(foglio);
       }
     });
+    var vuota=fogli.filter(function(f){ return f.nome==='Generico'; })[0];
+    if(vuota && fuori.length && liberi(vuota,fuori,usati,function(){ return ++extra; })) fuori=[];
     riepilogo(fuori);
     /* si vedono solo i fogli compilati e il riepilogo */
     var primo=null;
@@ -155,6 +160,53 @@ function compila(JSZip, dati, ordine){
   }).then(function(){
     return zip.generateAsync({type:'uint8array', compression:'DEFLATE'});
   });
+
+  /* piante senza una riga nel modulo (es. Euphorbia): foglio "Generico", due settimane per pagina */
+  function liberi(f,righe,usati,prossimo){
+    var trova=function(re){ return f.celle.filter(function(c){ return re.test(c.t); }).sort(function(a,b){ return a.r-b.r||a.n-b.n; }); };
+    var cod=trova(/^Codice$/)[0], des=trova(/^Descrizione$/)[0], sett=trova(/^Sett:$/), prz=trova(/^Prezzo/)[0], tot=trova(/^Quantità Totale:/)[0];
+    if(!cod||!des||sett.length<2||!prz||!tot) return false;
+    var settimane=[]; righe.forEach(function(r){ if(settimane.indexOf(r.sett)<0) settimane.push(r.sett); });
+    var ordina=function(k){ var p=k.split('/'); return p[1]*100+ +p[0]; }; settimane.sort(function(a,b){ return ordina(a)-ordina(b); });
+    var posti=tot.r-cod.r-1, pagine=[];
+    for(var i=0;i<settimane.length;i+=2){
+      var w=settimane.slice(i,i+2), voci={}, elenco=[];
+      righe.forEach(function(r){
+        var j=w.indexOf(r.sett); if(j<0) return;
+        var k=[r.codice,r.formato,r.prezzo].join('|'), v=voci[k];
+        if(!v){ v=voci[k]={r:r, q:[]}; elenco.push(v); }
+        v.q[j]=r;
+      });
+      for(var n=0;n<elenco.length;n+=posti) pagine.push({sett:w, voci:elenco.slice(n,n+posti)});
+    }
+    var pulito=f.xml;
+    pagine.forEach(function(pag,p){
+      var foglio=p?duplica(f,p+1,prossimo()):f, x=intestazione(pulito,f.celle), uniti=[], totale=0;
+      var metti=function(ref,v){ x=scrivi(x,ref,v,chiaro(ref,x,'g')); };
+      /* qui data e agente hanno la riga da compilare, e il riquadro a destra è del destinatario: resta vuoto */
+      [[/^Data:/,'Data: ',ordine.intestazione.data],[/^Agente:/,'Agente: ',ordine.intestazione.agente]].forEach(function(k){
+        var c=trova(k[0])[0]; if(c && k[2]) x=scrivi(x,c.ref,k[1]+k[2]);
+      });
+      [/^Codice Cl\.:/,/^Nome:/].forEach(function(re){ var c=trova(re)[1]; if(c) x=scrivi(x,c.ref,c.grezzo); });
+      pag.sett.forEach(function(w,j){ metti(sett[j].ref,'Sett: '+w); });
+      pag.voci.forEach(function(v,n){
+        var riga=cod.r+1+n, r=v.r;
+        metti(cod.c+riga,+r.codice||r.codice);
+        metti(des.c+riga,(r.categoria==='Euphorbia'?'Euphorbia milii ':'')+r.nome+(r.accessorio?'':' - '+r.formato+' fori'));
+        v.q.forEach(function(q,j){
+          if(!q) return;
+          metti(sett[j].c+riga,q.om?(q.qta?q.qta+'+'+q.om+' om.':q.om+(q.om===1?' omaggio':' omaggi')):q.qta);
+          totale+=q.qta+q.om;
+        });
+        if(r.prezzo!=null) metti(prz.c+riga,'€ '+eur(r.prezzo));
+        uniti.push(cod.c+riga+':'+lettere(des.n-2)+riga, des.c+riga+':'+lettere(sett[0].n-1)+riga);
+      });
+      metti(tot.ref,'Quantità Totale: '+totale);
+      x=x.replace(/<mergeCells count="(\d+)">/,function(m,n){ return '<mergeCells count="'+(+n+uniti.length)+'">'+uniti.map(function(u){ return '<mergeCell ref="'+u+'"/>'; }).join(''); });
+      foglio.xml=x; usati.push(foglio);
+    });
+    return true;
+  }
 
   /* le caselle accanto ai titoli sono immagini: la X è un riquadro di testo messo nello stesso punto */
   function segnaCaselle(f){
@@ -200,8 +252,8 @@ function compila(JSZip, dati, ordine){
     return x;
   }
 
-  function riempi(f,settimane,primaPagina,croci){
-    var x=intestazione(f.xml,f.celle), s=f.s, perBlocco=new Map(), vasi={};
+  function riempi(f,settimane,primaPagina,croci,pulito){
+    var x=intestazione(pulito,f.celle), s=f.s, perBlocco=new Map(), vasi={};
     var cella={}; f.celle.forEach(function(c){ cella[c.ref]=c; });
     f.righe.forEach(function(r){
       var p=f.codici[r.codice];
@@ -281,14 +333,14 @@ function compila(JSZip, dati, ordine){
   /* quantità tutte uguali e ben leggibili (nel modello alcune caselle hanno caratteri piccoli o rossi):
      si tengono bordi e sfondo della cella e si cambia solo il carattere */
   function chiaro(ref,x,tipo){
-    var k=tipo==='p'?2:tipo?1:0;   /* 0 numero, 1 testo, 2 riga dei prezzi */
+    var k=tipo==='g'?3:tipo==='p'?2:tipo?1:0;   /* 0 numero, 1 testo, 2 riga dei prezzi, 3 foglio libero */
     var s=+(x.match(new RegExp('<c r="'+ref+'"[^>]*? s="(\\d+)"'))||[])[1]||0;
     var chiave=s+'|'+k;
     if(chiari[chiave]!=null) return chiari[chiave];
     if(fontQta==null){
       var f=stili.match(/<fonts count="(\d+)"[^>]*>/); fontQta=+f[1];
-      stili=stili.replace(f[0],f[0].replace('count="'+f[1]+'"','count="'+(fontQta+3)+'"'));
-      stili=stili.replace('</fonts>',[16,13,16].map(function(n){ return '<font><b/><sz val="'+n+'"/><color rgb="FF000000"/><name val="Arial"/><family val="2"/></font>'; }).join('')+'</fonts>');
+      stili=stili.replace(f[0],f[0].replace('count="'+f[1]+'"','count="'+(fontQta+4)+'"'));
+      stili=stili.replace('</fonts>',[16,13,16,22].map(function(n){ return '<font><b/><sz val="'+n+'"/><color rgb="FF000000"/><name val="Arial"/><family val="2"/></font>'; }).join('')+'</fonts>');
     }
     var blocco=stili.match(/<cellXfs count="(\d+)">([\s\S]*?)<\/cellXfs>/), xf=blocco[2].match(/<xf\b[^>]*?(?:\/>|>[\s\S]*?<\/xf>)/g);
     var testa=xf[s].match(/^<xf\b[^>]*?(?=\/?>)/)[0].replace(/ apply(Alignment|Font)="[^"]*"/g,'').replace(/ fontId="\d+"/,' fontId="'+(fontQta+k)+'"');

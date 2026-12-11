@@ -505,7 +505,7 @@ function datiModello(){
       via:i[1]||a.indirizzo||'', numero:i[2]||'', cap:i[3]||'', citta:i[4]||'', prov:i[5]||'', piva:a.piva||'', cf:a.cf||'', sdi:a.sdi||'', email:a.email||'',
       note:(state.note||'').trim(), data:new Date().toLocaleDateString('it-IT'), agente:CAT.agente},
     righe:righe().map(function(r){ var x=calcola(r); return {codice:r.codice, sett:r.sett, qta:r.qta, om:x.om, formato:r.formato, prezzo:x.prezzo, accessorio:x.a.accessorio,
-      scelta:x.a.formati.length>1, nome:x.a.nome, serie:x.a.serie, piante:x.piante||x.pezzi, valore:x.valore}; })
+      scelta:x.a.formati.length>1, nome:x.a.nome, serie:x.a.serie, categoria:x.a.categoria, piante:x.piante||x.pezzi, valore:x.valore}; })
   };
 }
 function compilaModulo(){
