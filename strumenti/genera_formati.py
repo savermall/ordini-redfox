@@ -46,6 +46,8 @@ for foglio, cols in BLOCCHI.items():
                 else: out[cod] = f
             elif re.search(r'Serie|Brev|Fori|Doppia|Coleus|Tradescantia|Lantana|Ipomea|Crossandra', cod):
                 titoli[col] = testo
+# Euphorbia milii: non è nel modulo, formati dal listino (60 in cartone, 84 in alveare)
+for cod in '54002 54003 54004 54005 54006 54011 54012 54013 54014 54030 54031 54033'.split(): out[cod] = [60, 84]
 print('/* Formati (piante per contenitore) dal modulo d\'ordine Red Fox 2026/27. Generato da strumenti/genera_formati.py */')
 print('window.FORMATI=' + json.dumps(out, separators=(',', ':'), sort_keys=True) + ';')
 print('conflitti:', conflitti, file=sys.stderr)

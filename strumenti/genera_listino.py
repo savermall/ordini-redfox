@@ -17,12 +17,14 @@ ICONIA = 360
 PORTULACA = 250
 DIPLADENIA = 460
 HIBISCUS = 650
+EUPHORBIA = {60: 490, 84: 500}            # 60 in cartone, 84 in alveare
 GARDEN = dict(bacopa=230, bidens=230, chamaesyce=280, coleus=250, crossandra=240, cuphea=260, delosperma=220,
               fuchsia=220, glechoma=230, ipomea=250, lantana=260, lobelia=260, lobularia=260, lysimachia=230,
               nemesia=250, plectranthus=240, sanvitalia=270, scaevola=270, senecio=310, tradescantia=310)
 
 def specie(a, f):
     c, n, cod, serie = a['categoria'], a['descrizione'], a['codice'], a.get('serie') or ''
+    if c == 'Euphorbia': return EUPHORBIA[f]
     if c.startswith('Gerani'): return GERANI[f]
     if c.startswith('Petunie'): return OSTEO if serie.startswith('Margarita') else PETUNIE[f]
     if c.startswith('Dahlie'): return IMPATIENS if serie in ('Petticoat', 'Magnum') else DAHLIA
