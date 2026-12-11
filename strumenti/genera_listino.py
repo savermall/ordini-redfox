@@ -17,7 +17,8 @@ ICONIA = 360
 PORTULACA = 250
 DIPLADENIA = 460
 HIBISCUS = 650
-EUPHORBIA = {60: 490, 84: 500}            # 60 in cartone, 84 in alveare
+EUPHORBIA = {60: 490, 84: 500, 8: 1300}   # 60 in cartone, 84 in alveare, 8 = vaso 12 fiorito (sett. 12-24)
+VASO_MEZZA = 1000                         # vaso 12 mezza coltura (sett. 5-8)
 GARDEN = dict(bacopa=230, bidens=230, chamaesyce=280, coleus=250, crossandra=240, cuphea=260, delosperma=220,
               fuchsia=220, glechoma=230, ipomea=250, lantana=260, lobelia=260, lobularia=260, lysimachia=230,
               nemesia=250, plectranthus=240, sanvitalia=270, scaevola=270, senecio=310, tradescantia=310)
@@ -63,6 +64,7 @@ for a in D['articoli']:
     prezzi = {str(f): specie(a, f) for f in F.get(a['codice'], [104])}
     if any(v is None for v in prezzi.values()): senza.append((a['codice'], a['categoria'], a['descrizione'])); continue
     out[a['codice']] = {f: round(v / 1000, 3) for f, v in prezzi.items()}
+    if a['categoria'] == 'Euphorbia': out[a['codice']]['8m'] = VASO_MEZZA / 1000
 open('listino.js', 'w', encoding='utf-8').write(
     '/* Listino Red Fox 2026-2027, talee radicate, fascia di quantità intermedia. EUR per pianta, per formato.\n'
     '   Generato da strumenti/genera_listino.py */\nwindow.LISTINO=' + json.dumps(out, separators=(',', ':'), sort_keys=True) + ';\n')

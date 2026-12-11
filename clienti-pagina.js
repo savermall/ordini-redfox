@@ -12,8 +12,9 @@ var inCorso=stato&&Object.keys(stato.righe||{}).length?stato.cliente.codice:null
 $('agente').textContent=window.AGENTE.nome; $('iniziale').textContent=window.AGENTE.nome.charAt(0);
 function piante(c){
   var p=D.prezzi[c]||{};
-  return Object.keys(p).filter(function(k){ return PER[k]; }).sort().map(function(k){
-    return '<tr><td>'+k+'</td><td>'+esc(PER[k].nome)+'<small>'+esc(PER[k].serie||PER[k].categoria)+'</small></td><td>'+p[k].toLocaleString('it-IT',{minimumFractionDigits:3,maximumFractionDigits:4})+' €</td></tr>';
+  return Object.keys(p).filter(function(k){ return PER[k.split('@')[0]]; }).sort().map(function(k){
+    var c=k.split('@')[0], a=PER[c];
+    return '<tr><td>'+c+'</td><td>'+esc(a.nome)+'<small>'+esc(a.serie||a.categoria)+(k===c?'':' · vaso 12')+'</small></td><td>'+p[k].toLocaleString('it-IT',{minimumFractionDigits:3,maximumFractionDigits:4})+' €</td></tr>';
   });
 }
 function disegna(){

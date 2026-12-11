@@ -31,6 +31,9 @@ var PER_SERIE={'Confetti Garden':'Confetti','Confetti Carnelia':'Confetti','Bego
   'Main Street':'Coleus','Stained Glassworks':'Coleus','Down Town':'Coleus','Tradescantia':'Tradescantia','Senecio Mandala':'Senecio','Cuphea':'Cuphea',
   'Chamaesyce':'Chamaesyce','Lobularia Yolo':'Lobularia','Crossandra':'Crossandra','Ipomea':'Ipomea','Sanvitalia':'Sanvitalia','Lantana':'Lantana','Nemesia':'Nemesia','Hibiscus':'Hibiscus'};
 var PER_PAGINA={'Gerani (Pelargonium)':'Gerani','Petunie / Osteospermum':'Petunie','Dahlie / Impatiens':'Dahlie','Garofanini / Confetti':'Garofanini'};
+/* Euphorbia in vaso 12: formato "8" (vasi per contenitore). Il listino la dà solo in certe settimane. */
+window.nomeFormato=function(f){ return f===8?'vaso 12':f+' fori'; };
+window.vasoStagione=function(sett){ var w=parseInt(sett,10); return w>=5&&w<=8?'mezza':w>=12&&w<=24?'fiorito':''; };
 window.preparaCatalogo=function(){
   var C=window.CATALOGO, F=window.FORMATI||{}, M=window.MODIFICHE||{};
   var out=[], vasi={};

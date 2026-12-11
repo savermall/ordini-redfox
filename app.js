@@ -51,18 +51,23 @@ function salva(){ try{ localStorage.setItem(LS,JSON.stringify(state)); }catch(e)
 /* Il prezzo di partenza del cliente è quello della statistica 2025-26, senza ricarichi. */
 var NOMI_FONTE={cliente:'', manuale:'modificato', listino:'listino', nd:'da definire'};
 var FONTE_EXCEL={cliente:'anno precedente', manuale:'modificato', listino:'listino', nd:'da definire'};
-function prezzoBase(a,formato){
-  var c=state.cliente.codice;
-  if(riservato && c && riservato.prezzi[c] && riservato.prezzi[c][a.codice]!=null) return {v:riservato.prezzi[c][a.codice], da:'cliente'};
-  if(a.prezzoListino!=null) return {v:a.prezzoListino, da:'listino'};
+function prezzoBase(a,formato,sett){
+  var c=state.cliente.codice, f=formato||a.formati[0], chiave=a.codice, voce=f;
+  if(f===8){   /* vaso 12: prezzo diverso dagli alveari; quello del cliente è della pianta fiorita */
+    var s=sett||state.settimana, st=s?vasoStagione(s):'fiorito';
+    if(!st) return {v:null, da:'nd'};
+    chiave=st==='fiorito'?a.codice+'@8':''; voce=st==='fiorito'?'8':'8m';
+  }
+  if(riservato && c && riservato.prezzi[c] && riservato.prezzi[c][chiave]!=null) return {v:riservato.prezzi[c][chiave], da:'cliente'};
+  if(a.prezzoListino!=null && f!==8) return {v:a.prezzoListino, da:'listino'};
   if(a.accessorio) return a.costo!=null?{v:a.costo, da:'listino'}:{v:null, da:'nd'};
   var l=(window.LISTINO||{})[a.codice];
-  var v=l?(l[formato||a.formati[0]]):null;
+  var v=l?(l[voce]):null;
   return v!=null?{v:v, da:'listino'}:{v:null, da:'nd'};
 }
 /* r.qta = contenitori a pagamento, r.omaggio = contenitori gratuiti dello stesso formato */
 function calcola(r){
-  var a=PER_CODICE[r.codice], b=prezzoBase(a,r.formato);
+  var a=PER_CODICE[r.codice], b=prezzoBase(a,r.formato,r.sett);
   var p=r.prezzoManuale!=null?r.prezzoManuale:b.v;
   var om=r.omaggio||0, unita=a.accessorio?1:r.formato, tot=(r.qta+om)*unita, gratis=om*unita;
   return {a:a, prezzo:p, da:r.prezzoManuale!=null?'manuale':b.da, om:om, cont:r.qta+om,
@@ -85,7 +90,8 @@ function riassuntoOmaggi(t){
   return p.length?p.join(' + ')+(t.valoreOm?' · valore '+euro(t.valoreOm):''):'';
 }
 function conta(n,uno,tanti){ return intero(n)+' '+(n===1?uno:tanti); }
-function etichettaFormato(a,f){ return a.accessorio?'pz':f+' fori'; }
+function etichettaFormato(a,f){ return a.accessorio?'pz':nomeFormato(f); }
+function vasoFuori(f,sett){ return f===8 && !!sett && !vasoStagione(sett); }
 
 function togli(k){ delete state.righe[k]; salva(); barra(); settimane(); }
 /* sposta contenitori tra pagamento e omaggio; la riga sparisce solo se restano entrambi a zero */
@@ -173,13 +179,13 @@ function parziale(a){
 function prezzoHtml(a,formato){
   var r=state.righe[a.codice+'|'+state.settimana], c=r?calcola(r):null, b=prezzoBase(a,formato);
   var v=c?c.prezzo:b.v, da=c?c.da:b.da;
-  if(v==null) return 'Prezzo da definire';
+  if(v==null) return vasoFuori(r?r.formato:formato,state.settimana)?'Vaso 12: solo settimane 5–8 e 12–24':'Prezzo da definire';
   return '<b>'+unit(v)+'</b> / '+(a.accessorio?'pezzo':'pianta')+(da==='manuale'?'<span class="riservato">'+NOMI_FONTE[da]+'</span>':da==='listino'?'<span class="fonte">listino</span>':'');
 }
 function scheda(a){
   var r=state.righe[a.codice+'|'+state.settimana], f=r?r.formato:a.formati[0], no=a.esaurito;
   var formati=a.formati.length>1
-    ? '<div class="formati" role="group" aria-label="Formato">'+a.formati.map(function(x){ return '<button data-formato="'+x+'" aria-pressed="'+(x===f)+'">'+etichettaFormato(a,x)+'</button>'; }).join('')+'</div>'
+    ? '<div class="formati" role="group" aria-label="Formato">'+a.formati.map(function(x){ return '<button data-formato="'+x+'" aria-pressed="'+(x===f)+'"'+(vasoFuori(x,state.settimana)?' disabled title="Solo settimane 5–8 e 12–24"':'')+'>'+etichettaFormato(a,x)+'</button>'; }).join('')+'</div>'
     : '<div class="formati"><span class="formato-solo">'+(a.accessorio?'a pezzo':etichettaFormato(a,f))+'</span></div>';
   return '<article class="prod'+(r?' dentro':'')+(no?' esaurito':'')+'" data-code="'+a.codice+'">'+
     '<button class="foto" data-zoom aria-label="Ingrandisci foto '+esc(a.nome)+'">'+
@@ -259,10 +265,10 @@ function rigaCarrello(r){
   return '<div class="riga" data-k="'+esc(k)+'">'+
     (a.foto?'<img src="'+esc(a.foto)+'" alt="">':'<span class="mini"></span>')+
     '<div class="r-art"><div class="nome">'+esc(a.nome)+'</div><div class="meta">'+a.codice+(a.accessorio?' · Vasetto':'')+'</div></div>'+
-    '<div class="r-formato">'+(a.formati.length>1?'<select data-campo="formato" aria-label="Formato">'+a.formati.map(function(f){ return '<option value="'+f+'"'+(f===r.formato?' selected':'')+'>'+f+' fori</option>'; }).join('')+'</select>':'<span>'+etichettaFormato(a,r.formato)+'</span>')+'</div>'+
+    '<div class="r-formato">'+(a.formati.length>1?'<select data-campo="formato" aria-label="Formato">'+a.formati.map(function(f){ return '<option value="'+f+'"'+(f===r.formato?' selected':'')+(vasoFuori(f,r.sett)&&f!==r.formato?' disabled':'')+'>'+nomeFormato(f)+'</option>'; }).join('')+'</select>':'<span>'+etichettaFormato(a,r.formato)+'</span>')+'</div>'+
     '<div class="r-qta"><div class="passo"><button data-d="-1" aria-label="Togli uno a pagamento">−</button><input data-campo="qta" type="number" min="0" inputmode="numeric" value="'+r.qta+'" aria-label="Quantità a pagamento"><button data-d="1" aria-label="Aggiungi uno a pagamento">+</button></div></div>'+
     '<div class="r-piante"><b>'+intero(x.piante||x.pezzi)+'</b> <small>'+(a.accessorio?'pz':'piante')+'</small></div>'+
-    '<div class="r-prezzo"><label class="campo-prezzo'+(x.da==='manuale'?' modificato':'')+'">€<input class="pz" data-campo="prezzo" inputmode="decimal" value="'+(x.prezzo==null?'':String(x.prezzo).replace('.',','))+'" aria-label="Prezzo unitario di '+esc(a.nome)+'"></label><small>'+NOMI_FONTE[x.da]+(x.da==='manuale'?' · <button class="link" data-ripristina>Ripristina</button>':'')+'</small></div>'+
+    '<div class="r-prezzo"><label class="campo-prezzo'+(x.da==='manuale'?' modificato':'')+'">€<input class="pz" data-campo="prezzo" inputmode="decimal" value="'+(x.prezzo==null?'':String(x.prezzo).replace('.',','))+'" aria-label="Prezzo unitario di '+esc(a.nome)+'"></label><small>'+(x.prezzo==null&&vasoFuori(r.formato,r.sett)?'vaso solo sett. 5–8 e 12–24':NOMI_FONTE[x.da])+(x.da==='manuale'?' · <button class="link" data-ripristina>Ripristina</button>':'')+'</small></div>'+
     '<div class="val">'+(x.prezzo==null&&r.qta?'—':euro(x.valore))+'</div>'+
     '<button class="x" data-elimina aria-label="Rimuovi '+esc(a.nome)+'">✕</button>'+
     '<div class="r-azioni"><button class="mini-btn dono" data-om="aggiungi">+ 1 omaggio</button><button class="mini-btn" data-om="converti"'+(r.qta?'':' disabled')+'>Converti 1 in omaggio</button><button class="mini-btn" data-ripeti aria-expanded="'+aperto+'">⧉ Ripeti in altre settimane</button></div>'+
@@ -325,7 +331,7 @@ function mancantiHtml(sett){
   if(!l.length) return '';
   var n=l.reduce(function(t,m){ return t+m.qta; },0);
   return '<div class="mancanti"><p><b>Mancano '+conta(n,'contenitore','contenitori')+'</b> rispetto all’anno scorso</p>'+l.map(function(m){
-    return '<div class="manca" data-id="'+esc(m.id)+'"><div><s>'+esc(m.nome)+'</s><small>'+m.qta+(m.formato>1?' × '+m.formato+' fori':' pz')+' · non c’è più</small></div>'+
+    return '<div class="manca" data-id="'+esc(m.id)+'"><div><s>'+esc(m.nome)+'</s><small>'+m.qta+(m.formato>1?' × '+nomeFormato(m.formato):' pz')+' · non c’è più</small></div>'+
       '<button class="btn primario" data-sostituisci>Sostituisci</button><button class="btn chiaro" data-ignora>Ignora</button></div>';
   }).join('')+'</div>';
 }
@@ -439,7 +445,7 @@ function nomeBreve(nome){
 function nomeFile(){ return nomeBreve(state.cliente.nome)+' '+new Date().toLocaleDateString('it-IT',{day:'2-digit',month:'2-digit',year:'numeric'}).replace(/\//g,'-'); }
 function tabella(lista){
   var rows=[['SETT','CODICE','VARIETÀ','SERIE','CATEGORIA','FORMATO','Q.TÀ A PAGAMENTO','Q.TÀ OMAGGIO','PIANTE/PEZZI TOTALI','DI CUI OMAGGIO','€ UNITARIO','VALORE €','FONTE PREZZO']];
-  lista.forEach(function(r){ var x=calcola(r); rows.push([r.sett,r.codice,x.a.nome,x.a.serie,x.a.categoria,x.a.accessorio?'pz':r.formato,r.qta,x.om,x.piante||x.pezzi,x.pianteOm||x.pezziOm,x.prezzo==null?'da definire':x.prezzo,Number(x.valore.toFixed(2)),FONTE_EXCEL[x.da]]); });
+  lista.forEach(function(r){ var x=calcola(r); rows.push([r.sett,r.codice,x.a.nome,x.a.serie,x.a.categoria,x.a.accessorio?'pz':r.formato===8?'vaso 12':r.formato,r.qta,x.om,x.piante||x.pezzi,x.pianteOm||x.pezziOm,x.prezzo==null?'da definire':x.prezzo,Number(x.valore.toFixed(2)),FONTE_EXCEL[x.da]]); });
   return rows;
 }
 function intestazione(){
@@ -458,7 +464,7 @@ function cartella(){
   var per={}; l.forEach(function(r){ (per[r.sett]=per[r.sett]||[]).push(r); });
   Object.keys(per).sort(function(a,b){ return ordSett(a)-ordSett(b); }).forEach(function(s){
     var a=[['CODICE','VARIETÀ','SERIE','FORMATO','QUANTITÀ TOTALE','DI CUI OMAGGIO','PIANTE/PEZZI']];
-    per[s].forEach(function(r){ var x=calcola(r); a.push([r.codice,x.a.nome,x.a.serie,x.a.accessorio?'pz':r.formato,x.cont,x.om,x.piante||x.pezzi]); });
+    per[s].forEach(function(r){ var x=calcola(r); a.push([r.codice,x.a.nome,x.a.serie,x.a.accessorio?'pz':r.formato===8?'vaso 12':r.formato,x.cont,x.om,x.piante||x.pezzi]); });
     var w=XLSX.utils.aoa_to_sheet(a); w['!cols']=[9,30,20,9,17,15,13].map(function(n){ return {wch:n}; });
     XLSX.utils.book_append_sheet(wb,w,'Sett '+s.replace('/','-'));
   });
@@ -474,7 +480,7 @@ function testo(){
   M.settimane.forEach(function(w){
     s+='\nSETTIMANA '+w.sett+' (dal '+info().giorno(w.sett)+')\n';
     w.righe.forEach(function(m){
-      var q=function(n){ return m.acc?n+' pz':n+' x '+m.formato+' = '+(n*m.formato)+' piante'; };
+      var q=function(n){ return m.acc?n+' pz':n+' x '+(m.formato===8?'8 vasi 12':m.formato)+' = '+(n*m.formato)+' piante'; };
       s+='• '+m.codice+' '+m.nome+(m.serie?' ('+m.serie+')':'')+' — ';
       if(m.q) s+=q(m.q)+(m.prezzo!=null?' @ '+unit(m.prezzo):'');
       if(m.om) s+=(m.q?' + ':'')+q(m.om)+' IN OMAGGIO';
@@ -630,7 +636,7 @@ function duplica(cliente,vecchie){
     else if(a.formati.indexOf(formato)<0){
       var nuovo=a.formati.slice().sort(function(x,y){ return Math.abs(x-v.formato)-Math.abs(y-v.formato); })[0];
       qta=v.qta?Math.max(1,Math.round(v.qta*v.formato/nuovo)):0; if(omaggio) omaggio=Math.max(1,Math.round(omaggio*v.formato/nuovo));
-      formati.push(a.nome+': era '+v.qta+' x '+v.formato+' fori, ora '+qta+' x '+nuovo); formato=nuovo;
+      formati.push(a.nome+': era '+v.qta+' x '+nomeFormato(v.formato)+', ora '+qta+' x '+nuovo); formato=nuovo;
     }
     var da=v.sett.split('/')[0], verso=sett.split('/')[0];
     if(+da!==+verso) spostate[v.sett+' → '+sett]=true;

@@ -192,7 +192,7 @@ function compila(JSZip, dati, ordine){
       pag.voci.forEach(function(v,n){
         var riga=cod.r+1+n, r=v.r;
         metti(cod.c+riga,+r.codice||r.codice);
-        metti(des.c+riga,(r.categoria==='Euphorbia'?'Euphorbia milii ':'')+r.nome+(r.accessorio?'':' - '+r.formato+' fori'));
+        metti(des.c+riga,(r.categoria==='Euphorbia'?'Euphorbia milii ':'')+r.nome+(r.accessorio?'':r.formato===8?' - vaso 12 (conf. da 8)':' - '+r.formato+' fori'));
         v.q.forEach(function(q,j){
           if(!q) return;
           metti(sett[j].c+riga,q.om?(q.qta?q.qta+'+'+q.om+' om.':q.om+(q.om===1?' omaggio':' omaggi')):q.qta);
@@ -398,7 +398,7 @@ function compila(JSZip, dati, ordine){
     var tot=0, cont=0, pz=0;
     ordine.righe.forEach(function(r){
       tot+=r.valore; cont+=r.accessorio?0:r.qta+r.om; pz+=r.piante;
-      righe.push([r.sett,r.codice,r.nome,r.serie,r.accessorio?'pz':r.formato,r.qta+r.om,r.om||'',r.piante,r.prezzo==null?'da definire':{v:r.prezzo,s:n},{v:Math.round(r.valore*100)/100,s:n+1},fuori.indexOf(r)>=0?'NO: riga solo qui':'sì']);
+      righe.push([r.sett,r.codice,r.nome,r.serie,r.accessorio?'pz':r.formato===8?'vaso 12':r.formato,r.qta+r.om,r.om||'',r.piante,r.prezzo==null?'da definire':{v:r.prezzo,s:n},{v:Math.round(r.valore*100)/100,s:n+1},fuori.indexOf(r)>=0?'NO: riga solo qui':'sì']);
     });
     righe.push(['','','TOTALE','','',cont,'',pz,'',{v:Math.round(tot*100)/100,s:n+1}]);
     righe.push(['','','Esclusi brevetti, supplementi, trasporto e IVA']);

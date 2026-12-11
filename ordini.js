@@ -92,7 +92,7 @@ function stagione(righe,nome){
       return '<article class="ordine-cliente"><div><b>Settimana '+esc(o.sett)+'</b><small>'+conta(o.cont,'contenitore','contenitori')+' · '+o.piante.toLocaleString('it-IT')+' piante · '+euro(o.valore)+'</small></div>'+
         '<details><summary>Vedi le piante</summary><ul>'+o.righe.map(function(r){
           var n=r.codice&&nome(r.codice)!==r.codice?nome(r.codice):r.nome;
-          return '<li><span>'+esc(n)+' <small>'+(r.codice?esc(r.codice)+' · ':'')+r.formato+' fori · '+r.prezzoPrima.toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:3})+' €</small></span><b>'+r.qta+'</b></li>';
+          return '<li><span>'+esc(n)+' <small>'+(r.codice?esc(r.codice)+' · ':'')+nomeFormato(r.formato)+' · '+r.prezzoPrima.toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:3})+' €</small></span><b>'+r.qta+'</b></li>';
         }).join('')+'</ul></details>'+
         '<div class="st-azioni"><button class="btn primario" data-duplica="'+o.chiave+'">Duplica ordine</button></div></article>';
     }).join('');
@@ -106,7 +106,7 @@ function elenco(lista,nome){
     var piante=Object.keys(per).sort(function(a,b){ var x=a.split('/'), y=b.split('/'); return (x[1]-y[1])||(x[0]-y[0]); }).map(function(s){
       return '<h4>Settimana '+esc(s)+'</h4><ul>'+per[s].map(function(r){
         var om=r.omaggio||0, q=r.qta?r.qta+(om?' +'+om:''):om+(om===1?' omaggio':' omaggi');
-        return '<li><span>'+esc(nome(r.codice))+' <small>'+esc(r.codice)+(r.formato>1?' · '+r.formato+' fori':'')+'</small></span><b>'+q+'</b></li>';
+        return '<li><span>'+esc(nome(r.codice))+' <small>'+esc(r.codice)+(r.formato>1?' · '+nomeFormato(r.formato):'')+'</small></span><b>'+q+'</b></li>';
       }).join('')+'</ul>';
     }).join('');
     return '<article class="ordine-cliente" data-id="'+esc(o.id||impronta(o))+'"><div><b>'+new Date(o.data).toLocaleDateString('it-IT',{day:'numeric',month:'long',year:'numeric'})+'</b>'+

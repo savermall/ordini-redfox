@@ -66,8 +66,8 @@ function html(M, info){
     var cat=null;
     w.righe.forEach(function(m){
       if(m.categoria!==cat){ cat=m.categoria; h+='<tr class="com-cat"><td colspan="8">'+esc(cat)+'</td></tr>'; }
-      h+='<tr><td class="sx tel-no">'+m.codice+'</td><td class="sx nome-col">'+esc(m.nome)+'<small><span class="solo-tel">'+m.codice+' · </span>'+esc(m.serie)+'<span class="solo-tel">'+(m.serie?' · ':'')+(m.acc?'pz':m.formato+' fori')+' · '+unit(m.prezzo)+'</span></small></td>'+
-        '<td class="tel-no">'+m.formato+'</td><td class="qta">'+(m.q||'–')+'</td><td class="om">'+(m.om?'<em>'+omaggio(m.om,m.q)+'</em>':'')+'</td><td>'+intero(m.piante)+(m.acc?' pz':'')+'</td><td class="tel-no">'+unit(m.prezzo)+'</td><td class="val-col">'+valoreRiga(m)+'</td></tr>';
+      h+='<tr><td class="sx tel-no">'+m.codice+'</td><td class="sx nome-col">'+esc(m.nome)+'<small><span class="solo-tel">'+m.codice+' · </span>'+esc(m.serie)+'<span class="solo-tel">'+(m.serie?' · ':'')+(m.acc?'pz':nomeFormato(m.formato))+' · '+unit(m.prezzo)+'</span></small></td>'+
+        '<td class="tel-no">'+(m.formato===8?'vaso 12':m.formato)+'</td><td class="qta">'+(m.q||'–')+'</td><td class="om">'+(m.om?'<em>'+omaggio(m.om,m.q)+'</em>':'')+'</td><td>'+intero(m.piante)+(m.acc?' pz':'')+'</td><td class="tel-no">'+unit(m.prezzo)+'</td><td class="val-col">'+valoreRiga(m)+'</td></tr>';
     });
     h+='</tbody><tfoot><tr><td class="sx tel-no"></td><td class="sx">Totale settimana '+esc(w.sett)+'</td><td class="tel-no"></td><td>'+(t.cont?t.cont-t.contOm:'')+'</td><td class="om">'+(t.contOm?'<em>'+omaggio(t.contOm,t.cont-t.contOm)+'</em>':'')+'</td><td>'+(t.cont?intero(t.piante):'')+(t.vasi?(t.cont?' + ':'')+intero(t.vasi)+' pz':'')+'</td><td class="tel-no"></td><td>'+euro(t.valore)+'</td></tr></tfoot></table></section>';
   });
@@ -116,7 +116,7 @@ function pdf(M, info, logo){
     var body=[], cat=null;
     w.righe.forEach(function(m){
       if(m.categoria!==cat){ cat=m.categoria; body.push([{content:p(cat),colSpan:9,styles:{fontStyle:'bold',fillColor:chiaro,halign:'left',textColor:verde}}]); }
-      body.push([m.codice,p(m.nome),p(m.serie),String(m.formato),m.q?String(m.q):'-',
+      body.push([m.codice,p(m.nome),p(m.serie),m.formato===8?'vaso 12':String(m.formato),m.q?String(m.q):'-',
         m.om?{content:omaggio(m.om,m.q),styles:{textColor:arancio,fontStyle:'bold'}}:'', intero(m.piante)+(m.acc?' pz':''), unit(m.prezzo), p(valoreRiga(m))]);
     });
     var titolo={fillColor:verde,textColor:255,fontStyle:'bold'};
@@ -166,7 +166,7 @@ function excel(M, info){
     var t=w.tot;
     a.push([],['SETTIMANA '+w.sett,'consegna dal '+info.giorno(w.sett)]);
     a.push(['CODICE','VARIETÀ','SERIE','FORI','CONT. A PAGAMENTO','CONT. OMAGGIO','PIANTE/PEZZI','€ UNITARIO','VALORE €']);
-    w.righe.forEach(function(m){ a.push([m.codice,m.nome,m.serie,m.formato,m.q,m.om||'',m.piante,m.prezzo==null?'da definire':m.prezzo,Number(m.valore.toFixed(2))]); });
+    w.righe.forEach(function(m){ a.push([m.codice,m.nome,m.serie,m.formato===8?'vaso 12':m.formato,m.q,m.om||'',m.piante,m.prezzo==null?'da definire':m.prezzo,Number(m.valore.toFixed(2))]); });
     a.push(['TOTALE SETTIMANA',t.vasi?'piante, più '+t.vasi+' vasetti':'piante','','',t.cont-t.contOm,t.contOm||'',t.piante,'',Number(t.valore.toFixed(2))]);
   });
   var T=M.totale;
